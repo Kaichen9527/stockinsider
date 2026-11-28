@@ -8,6 +8,7 @@ import { displayResearchDiagnostic } from '@/lib/opportunity-v3/research-display
 import { sourceSignalLifecycleStage, type CandidateLifecycleStage } from '@/lib/stage-classifier';
 import { hasCandidateStageCards } from '@/lib/candidate-stage-contract';
 import { publishedRadarCandidateHref } from '@/lib/candidate-revision-query';
+import type { PreviewClosingPrice, PreviewClosingPrices } from '@/lib/legacy-preview-readback';
 import type { CandidateStageKey, CandidateStagePage } from '@/lib/radar-stage-pagination';
 import { DEFAULT_CANDIDATE_STAGE_FILTERS, candidateStageFilterOptions, filterAndSortCandidateStages, shouldShowClosestWaiting, type CandidateStageFilters } from '@/lib/radar-stage-view';
 import { LOCAL_RESEARCH_STORAGE_KEY, decodeLocalResearchState } from '@/lib/local-research-state';
@@ -19,6 +20,7 @@ type Props = {
   radar: RadarDailyPayload;
   hydrateFromDaily?: boolean;
   dailyRanking?: ReactNode;
+  previewQuotes?: PreviewClosingPrices;
   initialStageCounts?: { found: number; waiting: number; actionable: number };
 };
 
@@ -464,7 +466,9 @@ const candidateConditionLabel: Record<string, string> = {
   market_regime_missing: '缺少可用的大盤狀態',
 };
 
-export function CandidateStageCardView({ card, snapshotPublishedAt }: { card: CandidateStageCard; snapshotPublishedAt?: string | null }) {
+export function CandidateStageCardView({ card, snapshotPublishedAt, quote }: {
+  card: CandidateStageCard; snapshotPublishedAt?: string | null; quote?: PreviewClosingPrice;
+}) {
   const presentation = discoveryCardPresentation(card);
   const admission = admissionForLegacyCard(card);
   const stanceLabel = { positive: '支持', negative: '保留／負向', neutral: '中性', mixed: '多空混合' } as const;
@@ -474,6 +478,7 @@ export function CandidateStageCardView({ card, snapshotPublishedAt }: { card: Ca
         <div>
           <p className="research-kicker">{card.symbol} · {card.lifecycleStage.toUpperCase()}</p>
           <Link href={publishedRadarCandidateHref(card, snapshotPublishedAt)} className="mt-1 block text-xl font-semibold tracking-[-0.02em] hover:text-accent">{card.chineseName}</Link>
+          {quote && <p className="mt-2 text-sm tabular-nums"><time dateTime={quote.session}>{quote.session}</time> 官方收盤 {quote.close}</p>}
           <p className="mt-1 text-xs text-stone-500">{card.sector || '產業待補'} · 來源線索與研究摘要</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-emerald-100/55">來源 {card.effectiveMentionCount}/{card.rawMentionCount} 筆有效／原始 · {card.publisherCount} 個發布者 · {card.platformCount} 個平台</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-emerald-100/55">正向提及 {card.positivePublisherCount} · 負向 {card.negativePublisherCount} · 一般討論 {card.generalPublisherCount}（展示統計，非獨立根源確認）</p>
@@ -511,7 +516,7 @@ export function CandidateStageCardView({ card, snapshotPublishedAt }: { card: Ca
   );
 }
 
-export function CandidateStagesView({ radar, stageCounts }: { radar: RadarDailyPayload; stageCounts?: Props['initialStageCounts'] }) {
+export function CandidateStagesView({ radar, stageCounts, previewQuotes }: { radar: RadarDailyPayload; stageCounts?: Props['initialStageCounts']; previewQuotes?: PreviewClosingPrices }) {
   const [selected, setSelected] = useState<CandidateStageKey>('found');
   const [discoveryMode, setDiscoveryMode] = useState<'research' | 'all'>('all');
   const [cluePageIndex, setCluePageIndex] = useState(0);
@@ -649,7 +654,7 @@ export function CandidateStagesView({ radar, stageCounts }: { radar: RadarDailyP
       </section>
       {selected === 'actionable' ? <p className="mb-4 rounded-2xl border border-amber-500/25 bg-amber-500/8 px-5 py-4 text-sm text-amber-800 dark:text-amber-200">逐檔驗證估值、資料與進場條件，並確認兩個相鄰交易日收盤。{showClosestWaiting && closest.length ? `目前未達完整硬門檻，以下顯示最接近的 ${closest.length} 檔等待標的。` : ''}</p> : null}
       <div className="grid min-w-0 gap-3 xl:grid-cols-2">
-        {displayed.map((card) => <CandidateStageCardView key={`${selected}-${card.symbol}`} card={card} snapshotPublishedAt={radar.snapshotPublishedAt} />)}
+        {displayed.map((card) => <CandidateStageCardView key={`${selected}-${card.symbol}`} card={card} snapshotPublishedAt={radar.snapshotPublishedAt} quote={previewQuotes?.[card.symbol]} />)}
       </div>
       {selected === 'found' && discoveryMode === 'all' ? <nav aria-label="線索分頁" className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm">
         <button type="button" disabled={cluePage.pageIndex === 0} onClick={() => setCluePageIndex(cluePage.pageIndex - 1)} className="min-h-11 rounded-lg border border-line px-4 disabled:opacity-40">上一頁</button>
@@ -674,9 +679,9 @@ export function CandidateStagesView({ radar, stageCounts }: { radar: RadarDailyP
   );
 }
 
-function StocksTab({ radar, stageCounts }: { radar: RadarDailyPayload; stageCounts?: Props['initialStageCounts'] }) {
+function StocksTab({ radar, stageCounts, previewQuotes }: { radar: RadarDailyPayload; stageCounts?: Props['initialStageCounts']; previewQuotes?: PreviewClosingPrices }) {
   const [selectedStage, setSelectedStage] = useState<'found' | 'waiting' | 'actionable'>('found');
-  if (hasCandidateStageCards(radar)) return <CandidateStagesView radar={radar} stageCounts={stageCounts} />;
+  if (hasCandidateStageCards(radar)) return <CandidateStagesView radar={radar} stageCounts={stageCounts} previewQuotes={previewQuotes} />;
   const decisionActionOrder = { buy: 0, accumulate: 1, research_starter: 2, wait_value:3,wait_market:4,wait_breakout: 5,
     wait_reclaim: 6, wait_refresh: 7, avoid_chase: 8, unavailable: 9, avoid: 10, data_needed: 11, ready: 12 } as const;
   const effectiveAction=(signal:SourceSignalCard)=>{
@@ -1540,7 +1545,7 @@ function DiscoveryTab({ radar }: { radar: RadarDailyPayload }) {
   );
 }
 
-export function RadarTabs({ radar, hydrateFromDaily = false, initialStageCounts, dailyRanking }: Props) {
+export function RadarTabs({ radar, hydrateFromDaily = false, initialStageCounts, dailyRanking, previewQuotes }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>(dailyRanking ? 'daily-ranking' : 'stocks');
   const [liveRadar, setLiveRadar] = useState(radar);
   const [loadingFullSnapshot, setLoadingFullSnapshot] = useState(hydrateFromDaily);
@@ -1631,7 +1636,7 @@ export function RadarTabs({ radar, hydrateFromDaily = false, initialStageCounts,
 
       <div id={`radar-panel-${activeTab}`} role="tabpanel" aria-labelledby={`radar-tab-${activeTab}`} tabIndex={0}>
         {activeTab === 'daily-ranking' && dailyRanking}
-        {activeTab === 'stocks' && <StocksTab radar={displayRadar} stageCounts={initialStageCounts} />}
+        {activeTab === 'stocks' && <StocksTab radar={displayRadar} stageCounts={initialStageCounts} previewQuotes={previewQuotes} />}
         {activeTab === 'themes' && <ThemesTab radar={displayRadar} />}
         {activeTab === 'discovery' && <DiscoveryTab radar={displayRadar} />}
       </div>

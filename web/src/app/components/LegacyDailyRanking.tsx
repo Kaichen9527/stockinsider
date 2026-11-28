@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { RadarDailyPayload } from '@/lib/types';
+import type { PreviewClosingPrices } from '@/lib/legacy-preview-readback';
 import { publishedRadarCandidateHref } from '@/lib/candidate-revision-query';
 import {
   launchRankingMemberCurrent,
@@ -8,7 +9,9 @@ import {
 import LaunchCurrentStatus from './vnext/LaunchCurrentStatus';
 import { launchAvailabilityText } from './vnext/LaunchTop10';
 
-export default async function LegacyDailyRanking({ publishedRadar }: { publishedRadar?: RadarDailyPayload }) {
+export default async function LegacyDailyRanking({
+  publishedRadar, previewQuotes,
+}: { publishedRadar?: RadarDailyPayload; previewQuotes?: PreviewClosingPrices }) {
   const read = await readLaunchRankingSnapshot().catch(() => null);
   const snapshot = read?.snapshot;
   const pastCandidates = publishedRadar?.stages?.found.slice(0, 3) ?? [];
@@ -83,13 +86,19 @@ export default async function LegacyDailyRanking({ publishedRadar }: { published
             {' · '}{publishedRadar.stageCounts?.found ?? publishedRadar.stages?.found.length} 檔來源命中
           </p>
           <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-            {pastCandidates.map(card => (
+            {pastCandidates.map(card => {
+              const quote = previewQuotes?.[card.symbol];
+              return (
               <li key={card.symbol}>
                 <Link href={publishedRadarCandidateHref(card, publishedRadar.snapshotPublishedAt)} className="text-accent underline">
                   {card.chineseName} {card.symbol}
                 </Link>
+                {quote && <p className="mt-1 tabular-nums">
+                  <time dateTime={quote.session}>{quote.session}</time> 官方收盤 {quote.close}
+                </p>}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </div>
       )}
