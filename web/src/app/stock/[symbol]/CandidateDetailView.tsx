@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CandidateDetailPayload } from "@/lib/candidate-detail";
+import type { PreviewClosingPrice } from "@/lib/legacy-preview-readback";
 import { sanitizePublicSourceUrl } from "@/lib/public-source-url.ts";
 import CandidateHistoryChart from "@/lib/candidate-history-chart";
 import LocalResearchWorkspace from "./LocalResearchWorkspace";
@@ -297,9 +298,10 @@ function EvidenceSources({ detail }: { detail: CandidateDetailPayload }) {
 }
 
 export default function CandidateDetailView({
-  detail,
+  detail, quote,
 }: {
   detail: CandidateDetailPayload;
+  quote?: PreviewClosingPrice;
 }) {
   const valuation = detail.valuation as CandidateDetailPayload["valuation"] &
     AnyRecord;
@@ -354,6 +356,11 @@ export default function CandidateDetailView({
   });
   return (
     <main className="mx-auto min-h-screen max-w-6xl overflow-x-hidden px-4 py-6 text-stone-950 dark:text-stone-100 sm:px-6 sm:py-10">
+      {quote && (
+        <aside aria-label="官方收盤行情" className="mb-4 rounded-xl border border-line bg-surface p-4 text-sm tabular-nums">
+          <time dateTime={quote.session}>{quote.session}</time> 官方收盤 {quote.close} 元 · {quote.market === 'TWSE' ? '證交所' : '櫃買中心'}
+        </aside>
+      )}
       <Link href="/" className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-semibold hover:border-orange-500 hover:text-orange-700 dark:hover:text-orange-300">
         ← 回到研究雷達
       </Link>
