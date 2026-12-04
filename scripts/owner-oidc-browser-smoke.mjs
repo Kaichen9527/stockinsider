@@ -51,6 +51,7 @@ const sessionName = '__Host-stockinsider-owner-session';
 const transactionName = '__Host-stockinsider-owner-transaction';
 const receipts = [], failures = [], children = [], servers = [];
 const navigation = [];
+const browserErrors = { console: 0, page: 0, failedRequests: [], http: [] };
 const sensitive = new Set([SECRET, OWNER, READ_KEY, 'NONPRODUCTION-unused-access']);
 let cleanupVerified = false, summary = null, primaryFailure = null;
 let activePage, failureLocation = null, failureCookiePresence = null, activePublicCheck = null;
@@ -147,6 +148,22 @@ async function checkPublicRanking(context) {
   return result.snapshot;
 }
 
+async function checkPublicHome(context, snapshot) {
+  activePublicCheck = 'homepage_http_status';
+  const response = await context.request.get(APP + '/');
+  assert.equal(response.status(), 200);
+  assert.equal(response.headers()['set-cookie'], undefined);
+  activePublicCheck = 'homepage_owner_data_exclusion';
+  const html = await response.text();
+  for (const value of [...sensitive, privateNote.statement, rights]) assert.ok(!html.includes(value));
+  activePublicCheck = 'homepage_owner_navigation';
+  assert.ok(html.includes('href="/private-research"'));
+  activePublicCheck = 'homepage_frozen_launch_member';
+  assert.ok(html.includes(`data-testid="launch-top10" data-ranking-run-id="${snapshot.rankingRunId}"`));
+  assert.equal([...html.matchAll(/data-testid="launch-ranked-member"/gu)].length, snapshot.members.length);
+  activePublicCheck = null;
+}
+
 async function checkApi(context, url, expected, options = {}) {
   const response = await context.request.get(url, options); assert.equal(response.status(), expected);
   noStore(response);
@@ -227,7 +244,8 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
   await startPublicRanking();
   await startNext(34442, bootstrap); await startNext(34445);
   await front(34441, 34442, tls); await front(34444, 34445, tls);
-  const executablePath = ['/usr/bin/chromium', '/usr/bin/google-chrome'].find(path => fs.existsSync(path));
+  const executablePath = [process.env.OWNER_OIDC_BROWSER_EXECUTABLE, '/usr/bin/chromium',
+    '/usr/bin/google-chrome', chromium.executablePath()].find(candidate => candidate && fs.existsSync(candidate));
   assert.ok(executablePath, 'installed Chromium-engine browser required');
   browser = await chromium.launch({ executablePath, headless: true });
   for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 'mobile', width: 390, height: 844 }]) {
@@ -235,8 +253,26 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
     await context.route('**/*', route => [APP + '/', DISABLED + '/', ISSUER + '/'].some(prefix => route.request().url().startsWith(prefix)) ? route.continue() : route.abort());
     const page = await context.newPage();
     activePage = page;
+    page.on('console', message => { if (message.type() === 'error') browserErrors.console++; });
+    page.on('pageerror', () => { browserErrors.page++; });
+    page.on('requestfailed', request => {
+      if (browserErrors.failedRequests.length >= 100) return;
+      const url = new URL(request.url());
+      const reason = request.failure()?.errorText;
+      const route = url.pathname === '/api/owner/session' ? 'session'
+        : url.pathname === '/api/owner/research' ? 'research' : 'other';
+      browserErrors.failedRequests.push({
+        route, blockedExternal: ![APP, DISABLED, ISSUER].includes(url.origin),
+        reason: ['net::ERR_ABORTED', 'net::ERR_FAILED'].includes(reason) ? reason : 'other',
+      });
+    });
     page.on('response', response => {
       const url = new URL(response.url());
+      if (response.status() >= 400 && browserErrors.http.length < 100) {
+        const route = ['/api/owner/session', '/api/owner/research', '/api/owner/callback'].includes(url.pathname)
+          ? url.pathname : 'other';
+        browserErrors.http.push({ route, status: response.status(), disabled: url.origin === DISABLED });
+      }
       if (response.request().isNavigationRequest()) navigation.push({ origin: url.origin === ISSUER ? 'local_idp' : url.origin === APP ? 'enabled_app' : 'disabled_app', path: url.pathname, status: response.status() });
     });
     noStore(await page.goto(APP + '/private-research'), true); await state(page, 'signed_out');
@@ -266,20 +302,13 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
       const afterOwnerRead = await checkApi(anonymous, APP + '/api/owner/research', 401);
       assert.ok(!(await afterOwnerRead.text()).includes(privateNote.statement));
       assert.deepEqual(await checkPublicRanking(anonymous), publicBefore);
+      await checkPublicHome(anonymous, publicBefore);
     } finally {
       await anonymous.close();
     }
     record(viewport.name + ':anonymous-after-owner-read-has-no-note');
-    activePublicCheck = 'homepage_http_status';
-    const html = await context.request.get(APP + '/'); assert.equal(html.status(), 200);
-    activePublicCheck = 'homepage_owner_data_exclusion';
-    const publicHtml = await html.text();
-    for (const value of [...sensitive, privateNote.statement, rights]) assert.ok(!publicHtml.includes(value));
-    activePublicCheck = 'homepage_owner_navigation';
-    assert.ok(publicHtml.includes('href="/private-research"'));
-    activePublicCheck = 'homepage_frozen_launch_member';
-    assert.ok(publicHtml.includes(`data-testid="launch-top10" data-ranking-run-id="${publicBefore.rankingRunId}"`));
-    assert.equal([...publicHtml.matchAll(/data-testid="launch-ranked-member"/gu)].length, publicBefore.members.length);
+    record(viewport.name + ':anonymous-public-html-excludes-owner-after-owner-read');
+    await checkPublicHome(context, publicBefore);
     record(viewport.name + ':public-html-excludes-owner');
     activePublicCheck = 'api_frozen_launch_snapshot';
     assert.deepEqual(await checkPublicRanking(context), publicBefore);
@@ -299,6 +328,11 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
       await page.getByTestId('owner-login-submit').click(); await page.waitForURL(url => url.pathname === '/api/owner/callback');
       const rejectionResponse = await rejected; assert.equal(rejectionResponse.status(), 401); noStore(rejectionResponse);
       assert.equal((await context.request.get(APP + '/api/owner/session')).status(), 401);
+      if (mode === 'nonowner') {
+        const rejectedResearch = await checkApi(context, APP + '/api/owner/research', 401);
+        assert.ok(!(await rejectedResearch.text()).includes(privateNote.statement));
+        record(viewport.name + ':nonowner-research-http-denied');
+      }
       record(viewport.name + ':' + mode + '-rejected');
     }
     scenario = 'owner'; await page.goto(APP + '/private-research'); await state(page, 'signed_out');
@@ -339,12 +373,17 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
   assert.equal(counts.token, tokenCount); record('http:successful-callback-cannot-redeem-twice');
   await oneUse.close();
   assert.ok(counts.jwks > 0 && counts.pkce > 0 && publicReads >= 6); assert.deepEqual(failures, []);
+  assert.equal(browserErrors.page, 0);
+  for (const response of browserErrors.http) {
+    assert.ok(response.status === 401 && response.route !== 'other'
+      || response.status === 503 && response.disabled && response.route === '/api/owner/session');
+  }
   const screenshots = fs.readdirSync(out).filter(name => name.endsWith('.png')).map(name => ({ name, sha256: createHash('sha256').update(fs.readFileSync(path.join(out, name))).digest('hex') }));
   summary = { schema: 'stockinsider-owner-oidc-local-browser-v1', buildSource: built,
     harnessCommit: current, runtimeWebTree: webTree, status: 'PASS', cases: receipts.length, receipts, counts, screenshots,
     identity: 'NONPRODUCTION_LOCAL_CONTROLLED_OIDC_ONLY', secureCookieOnTls: true, productionTlsVerificationDisabled: false,
     actualGoogleOwnerOrPrivateContent: false, syntheticNoteRenderedAfterOidc: true, publicApiDataAcceptance: 'SYNTHETIC_ONE_MEMBER_FROZEN_RANK_200_BEFORE_AND_AFTER_OWNER_LOGIN', publicReads,
-    databaseOrPaidProviderCalls: 0, productionActions: 0 };
+    browserErrors, databaseOrPaidProviderCalls: 0, productionActions: 0 };
 } catch (error) {
   primaryFailure = error;
   try {
@@ -352,6 +391,7 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
       const url = new URL(activePage.url()); failureLocation = { origin: url.origin === ISSUER ? 'local_idp' : url.origin === APP ? 'enabled_app' : 'disabled_app', path: url.pathname };
       const cookies = await activePage.context().cookies(APP);
       failureCookiePresence = { transaction: cookies.some(value => value.name === transactionName), session: cookies.some(value => value.name === sessionName) };
+      await activePage.screenshot({ path: path.join(out, 'failure.png'), timeout: 3000 });
     }
   } catch { /* No raw URL, cookie or token is retained in diagnostics. */ }
 }
@@ -386,7 +426,7 @@ finally {
 if (primaryFailure || !cleanupVerified) {
   fs.writeFileSync(path.join(out, 'failure-receipt.json'), JSON.stringify({ status: 'FAIL', completedCases: receipts,
     ownedProcessesStopped: cleanupVerified, cleanupFailures, primaryFailure: !!primaryFailure, counts, navigation,
-    failureLocation, failureCookiePresence, activePublicCheck }, null, 2) + '\n', { mode: 0o600 });
+    failureLocation, failureCookiePresence, activePublicCheck, browserErrors }, null, 2) + '\n', { mode: 0o600 });
   throw primaryFailure || Error('owned_fixture_cleanup_failed');
 }
 assert.ok(summary && cleanupVerified);
