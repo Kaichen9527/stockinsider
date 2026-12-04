@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,9 +8,15 @@ import { createHash } from 'node:crypto';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url)), script = fileURLToPath(new URL('./launch-official-replay.mjs', import.meta.url));
 const work = path.join(repo, 'work');
+const fixtureRoots = [];
+after(() => {
+  for (const root of fixtureRoots) fs.rmSync(root, { recursive: true, force: true });
+});
 const receipt = { schema: 'stockinsider-official-launch-window-observation-v1', marketIndex: { months: [] }, chipWindow: { rows: [] } };
 function fixture() {
+  fs.mkdirSync(work, { recursive: true, mode: 0o700 });
   const root = fs.mkdtempSync(path.join(work, 'official-replay-cli-fixture-'));
+  fixtureRoots.push(root);
   fs.chmodSync(root, 0o700);
   const input = path.join(root, 'metadata.json'); fs.writeFileSync(input, JSON.stringify(receipt), { mode: 0o600 });
   return { root, input };
