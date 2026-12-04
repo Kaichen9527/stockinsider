@@ -4,7 +4,7 @@ import re
 from .radar_reader_observation import project_radar_reader_observation
 from .t18_reader_roles import ROLE_COUNTS,LAUNCH_ROLE_COUNTS,LAUNCH_DETAIL_ROLE_COUNTS
 from .fixed_read_proxy import METRICS
-from .t18_release_assets import RELEASE_PINS,LAUNCH_RELEASE_PINS
+from .t18_release_assets import LAUNCH_RELEASE_PINS, RELEASE_PINS, ReleaseAssetsRejected, fixed_release_probe_contracts
 from .t18_launch_detail_projections import DETAIL_PROJECTION_KEYS
 from .t18_same_clone import project_launch_detail_projections,project_launch_migration_markers
 from .t18_core_migration_rehearsal import project_core_rehearsal
@@ -58,8 +58,39 @@ _LAUNCH_EXERCISE_CONSTANTS={'status':'FIXED_LAUNCH_RELEASE_ROLLBACK_VERIFIED',
     'threeDistinctOsUidsObserved':True,'ownedListenersClosed':True,'hostUnitCleanup':'HOST_REQUIRED'}
 
 
-def _project_launch_exercise(value):
-    expected=set(_LAUNCH_EXERCISE_CONSTANTS)|{'launchReadpoint','readerRoleChecks','negativeHttpChecks','proxyMetrics','rollback'}
+_MIXED_EXERCISE_CONSTANTS = {
+    **_LAUNCH_EXERCISE_CONSTANTS,
+    'status': 'FIXED_MIXED_RELEASE_ROLLBACK_VERIFIED',
+    'postgrestAcceptance': 'FIXED_MIXED_READER_ONLY',
+    'nextRollback': 'FIXED_MIXED_PAIR_VERIFIED',
+}
+
+
+def _mixed_commits(value):
+    bindings = value.get('releaseBindings')
+    if (type(bindings) is not list or len(bindings) != 2
+        or any(type(row) is not dict or set(row) != {'sourceCommit', 'manifestSha256'} for row in bindings)):
+        return None
+    try:
+        if fixed_release_probe_contracts(bindings) != ('daily', 'launch'):
+            return None
+    except ReleaseAssetsRejected:
+        return None
+    return tuple(row['sourceCommit'] for row in bindings)
+
+
+def _project_launch_exercise(value, *, mixed=False):
+    constants = _MIXED_EXERCISE_CONSTANTS if mixed else _LAUNCH_EXERCISE_CONSTANTS
+    expected=set(constants)|{'launchReadpoint','readerRoleChecks','negativeHttpChecks','proxyMetrics','rollback'}
+    if mixed:
+        expected.update({'readerObservation', 'releaseBindings', 'launchDetailProjections', 'launchDetailProxyReads'})
+        commits = _mixed_commits(value)
+        daily = project_radar_reader_observation(value.get('readerObservation'))
+        if (commits is None or daily is None or daily['status'] != 'OBSERVED_PUBLISHED_SNAPSHOT'
+            or daily['homeValidSnapshots'] < 1 or daily['dailyValidSnapshots'] < 1 or daily['missingContentDates']):
+            return None
+    else:
+        commits = tuple(commit for commit, _ in LAUNCH_RELEASE_PINS)
     if 'launchDetailProjections' in value:
         expected.add('launchDetailProjections')
         if project_launch_detail_projections(value['launchDetailProjections']) is None:return None
@@ -74,7 +105,7 @@ def _project_launch_exercise(value):
             return None
     if set(value)!=expected:
         return None
-    if any(type(value[k]) is not type(v) or value[k]!=v for k,v in _LAUNCH_EXERCISE_CONSTANTS.items()):return None
+    if any(type(value[k]) is not type(v) or value[k]!=v for k,v in constants.items()):return None
     observed=_project_launch_readpoint(value['launchReadpoint'])
     if observed is None or observed['status']!='FROZEN_RANK_ROWS_OBSERVED':return None
     details=value.get('launchDetailProjections')
@@ -96,19 +127,25 @@ def _project_launch_exercise(value):
         'session':observed['session'],'ranked':observed['ranked']}
     steps=[*result['steps'],result['recovered']]
     for item,index in zip(steps,(0,1,0,0)):
+        if mixed and index == 0:
+            if _health(item, commits[0]) is None:
+                return None
+            continue
         if (type(item) is not dict or set(item)!=set(fixed)|{'sourceCommit','buildId','staticSha256','snapshotSha256','detailSha256'}
-            or item['sourceCommit']!=LAUNCH_RELEASE_PINS[index][0]
+            or item['sourceCommit']!=commits[index]
             or any(type(item[k]) is not type(v) or item[k]!=v for k,v in fixed.items())
             or type(item['buildId']) is not str or not re.fullmatch(r'[a-zA-Z0-9_-]{1,256}',item['buildId'])
             or any(type(item[k]) is not str or not re.fullmatch(r'[a-f0-9]{64}',item[k])
                 for k in ('staticSha256','snapshotSha256','detailSha256'))):return None
-    if (steps[0]!=steps[2] or steps[0]!=steps[3] or steps[0]['buildId']==steps[1]['buildId']
-        or any(steps[0][k]!=steps[1][k] for k in ('snapshotSha256','detailSha256'))):return None
+    if steps[0]!=steps[2] or steps[0]!=steps[3] or steps[0]['buildId']==steps[1]['buildId']:return None
+    if not mixed and any(steps[0][k]!=steps[1][k] for k in ('snapshotSha256','detailSha256')):return None
     return value
 
 
 def project_exercise(value):
     if type(value) is not dict:return None
+    if value.get('status') == _MIXED_EXERCISE_CONSTANTS['status']:
+        return _project_launch_exercise(value, mixed=True)
     if value.get('status')=='FIXED_LAUNCH_RELEASE_ROLLBACK_VERIFIED':return _project_launch_exercise(value)
     if value.get('status')=='LAUNCH_CLONE_READPOINT_ONLY':
         launch=_project_launch_readpoint(value.get('launchReadpoint'))
