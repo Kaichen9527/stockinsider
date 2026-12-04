@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "stockinsider-t14-invest-j-things-identity-recheck-v1",
+  "recordedAt": "2026-12-04T12:55:11Z",
+  "issue": "Kaichen9527/stockinsider#399",
+  "scope": "Local read-only GET of the public official channel Atom; no credentials, no transcript download, no database or runtime change",
+  "publisher": {
+    "profile": "https://da-hwa-international.com.tw/teacher_john.html",
+    "channel": "https://www.youtube.com/channel/UCXB8cCqwOHP3BmyhYLAUs0g",
+    "program": "投資 J 件事"
+  },
+  "officialIndexProbe": {
+    "httpStatus": 200,
+    "contentType": "text/xml; charset=UTF-8",
+    "bytes": 25703,
+    "sha256": "36e73900fa6f750dacf51a050e0e9cf4fc80d4f254859912661b003a3ec2843e",
+    "entries": 15,
+    "feedChannelMatchesRegisteredChannel": true,
+    "entriesFromRegisteredChannel": 15,
+    "firstPublishedUtc": "2026-10-30T06:00:26+00:00",
+    "lastPublishedUtc": "2026-12-04T06:00:27+00:00",
+    "shortsEntries": 7,
+    "titlesIdentifyingProgram": 0,
+    "titlesMarkedAsExcludedProgram": 3,
+    "admittedEpisodesWithEmptyRegistry": 0,
+    "transcriptDownloads": 0
+  },
+  "verification": {
+    "command": "node --test --experimental-strip-types src/lib/external-source-adapters.test.ts src/lib/podcast-public-evidence.test.ts",
+    "node": "v22.23.3",
+    "pass": 21,
+    "fail": 0
+  },
+  "conclusion": "Channel identity is confirmed; the sampled feed never names the program in a title, so no episode is admitted by title guess. Same-channel videos are not substituted for the named program.",
+  "productionDeployed": false,
+  "realSourceContentAccepted": false,
+  "remaining": "Creator or rights holder must name at least one original episode of 投資 J 件事 and supply a rights-cleared timed VTT/SRT with content-analysis permission, then register it via PODCAST_AUTHORIZED_TRANSCRIPT_TRACKS. Acceptance criterion 'connect usable real content' stays open until then."
+}
