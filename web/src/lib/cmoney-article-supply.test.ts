@@ -124,3 +124,91 @@ test('article supply stays disabled until license, scope, real sample hash and h
   assert.equal(cmoneyArticleSupplyReadiness({ ...ready, CMONEY_ARTICLE_FEED_URL: 'http://licensed.example/a' }).reason, 'cmoney_article_feed_requires_https');
   assert.equal(cmoneyArticleSupplyReadiness(ready).ready, true);
 });
+
+test('malformed rows cannot manufacture a valid identity or article body', () => {
+  const { articles, rejected } = parse([
+    row({ article_id: {} }),
+    row({ author_id: ['same-author'] }),
+    row({ content: { title: 'Only a heading' } }),
+    row({ content: `${'甲'.repeat(20_000)} 2454` }),
+    row({ repost_of: { id: 'upstream' } }),
+  ]);
+  assert.deepEqual(articles, []);
+  assert.deepEqual(rejected.map(({ reason }) => reason), [
+    'article_id_missing', 'author_id_missing', 'content_missing', 'content_too_large', 'repost_id_invalid',
+  ]);
+  assert.throws(() => parseLicensedCmoneyArticles('application/json', 'malformed fixture'), /^Error: cmoney_article_feed_invalid_json$/u);
+  assert.throws(() => parseLicensedCmoneyArticles('application/json', '{"items":[]}'), /feed_shape_invalid/u);
+  assert.throws(() => parse(Array.from({ length: 501 }, () => row({}))), /too_many_rows/u);
+});
+
+test('declared reposts keep a null clock when their upstream is unavailable or inconsistent', () => {
+  const { articles } = parse([
+    row({}),
+    row({ article_id: 'missing', author_id: 'b', repost_of: 'absent', published_at: '2026-11-17T10:00:00+08:00' }),
+    row({ article_id: 'middle', author_id: 'c', repost_of: 'missing', published_at: '2026-11-17T11:00:00+08:00' }),
+    row({ article_id: 'future', author_id: 'd', repost_of: 'middle', published_at: '2026-11-17T09:00:00+08:00' }),
+    row({ article_id: 'marked', author_id: 'e', content: '【轉貼】上游缺席' }),
+  ]);
+  const classified = classifyCmoneyArticles(articles);
+  for (const entry of classified.filter(({ classification }) => classification === 'repost')) {
+    assert.equal(projectCmoneyArticleEvidence(entry, ['2330']).publishedAt, null, entry.article.articleId);
+  }
+  assert.equal(summarizeCmoneyIndependence(articles, '2330', ROSTER).unresolvedUpstream.length, 4);
+});
+
+test('an explicit same-instant repost resolves regardless of delivery order', () => {
+  const { articles } = parse([
+    row({ article_id: 'copy', author_id: 'b', repost_of: '188721313', published_at: '2026-11-17T01:30:00Z' }),
+    row({}),
+  ]);
+  const [copy] = classifyCmoneyArticles(articles);
+  assert.equal(copy.originalPublishedAt, '2026-11-17T09:30:00+08:00');
+  assert.deepEqual(summarizeCmoneyIndependence(articles, '2330', ROSTER).unresolvedUpstream, []);
+});
+
+test('equal clocks and empty normalized content do not establish a fingerprint repost', () => {
+  const { articles } = parse([
+    row({}),
+    row({ article_id: 'same-time', author_id: 'b', published_at: '2026-11-17T01:30:00Z' }),
+    row({ article_id: 'link-one', author_id: 'c', content: 'https://licensed.example/a' }),
+    row({ article_id: 'link-two', author_id: 'd', content: 'https://licensed.example/b', published_at: '2026-11-17T10:30:00+08:00' }),
+  ]);
+  assert.deepEqual(classifyCmoneyArticles(articles).map(({ classification }) => classification), Array(4).fill('original'));
+});
+
+test('article links and readiness refuse URLs with embedded credentials', () => {
+  const link = 'https://synthetic-user:synthetic-password@licensed.example/article';
+  const { articles } = parse([row({ url: link })]);
+  const [classified] = classifyCmoneyArticles(articles);
+  assert.equal(projectCmoneyArticleEvidence(classified, ['2330']).documentUrl, null);
+  assert.equal(cmoneyArticleSupplyReadiness({
+    CMONEY_ARTICLE_SUPPLY_LICENSED: 'true', CMONEY_ARTICLE_LICENSE_SCOPE_REF: 'contract:x',
+    CMONEY_ARTICLE_REAL_SAMPLE_SHA256: 'a'.repeat(64), CMONEY_ARTICLE_FEED_URL: link,
+  }).ready, false);
+});
+
+test('cyclic repost links stay unresolved and a repeat of a resolved repost preserves its original clock', () => {
+  const { articles } = parse([
+    row({ article_id: 'cycle-a', repost_of: 'cycle-b' }),
+    row({ article_id: 'cycle-b', repost_of: 'cycle-a' }),
+    row({}),
+    row({ article_id: 'share-a', repost_of: '188721313', published_at: '2026-11-17T10:00:00+08:00' }),
+    row({ article_id: 'share-b', repost_of: 'share-a', published_at: '2026-11-17T11:00:00+08:00' }),
+    row({ article_id: 'share-b', repost_of: 'share-a', published_at: '2026-11-17T12:00:00+08:00' }),
+  ]);
+  const [cycleA, cycleB, , firstShare, secondShare, repeat] = classifyCmoneyArticles(articles);
+  assert.equal(cycleA.originalPublishedAt, null);
+  assert.equal(cycleB.originalPublishedAt, null);
+  for (const share of [firstShare, secondShare, repeat]) {
+    assert.equal(share.originalArticleId, '188721313');
+    assert.equal(share.originalPublishedAt, '2026-11-17T09:30:00+08:00');
+  }
+  assert.equal(repeat.classification, 'duplicate_article');
+});
+
+test('the projected metadata link omits query parameters and fragments', () => {
+  const { articles } = parse([row({ url: 'https://licensed.example/post/188721313?preview=synthetic#fragment' })]);
+  const [classified] = classifyCmoneyArticles(articles);
+  assert.equal(projectCmoneyArticleEvidence(classified, ['2330']).documentUrl, 'https://licensed.example/post/188721313');
+});

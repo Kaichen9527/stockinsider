@@ -8,13 +8,13 @@ Authority: Goal#385, T15#400, existing PR384 branch. This amendment authorizes a
 
 ## Contract added (`web/src/lib/cmoney-article-supply.ts`)
 
-A usable supply row must carry: article id, author id, **absolute original time with explicit offset** (validated by `evidenceInstant`; relative, date-only, offset-less or impossible dates are rejected, never defaulted), non-empty content, and feed-supplied target symbols. Only JSON is accepted; HTML is refused.
+A usable supply row must carry article id, author id, **absolute original time with explicit offset** (validated by `evidenceInstant`), non-empty text and feed-supplied target symbols. Missing targets remain unresolved at identification. The parser accepts a JSON array or a JSON object with a `data` array. Oversized batches and rows are rejected explicitly.
 
 - **Duplicate author**: independence is counted per distinct author over *original* articles; two posts by one author count once.
 - **Duplicate article**: the same article id reappearing (URL recurrence/refetch) is `duplicate_article` and is not counted again.
-- **Repost**: supply-declared `repost_of`, a leading 【轉貼/轉錄/轉載/轉發/分享】 marker, or identical normalized content from a different author published later. Reposts inherit the upstream clock and never refresh it or add an author. A repost whose upstream is not in the supply is reported in `unresolvedUpstream` and is not promoted to original.
+- **Repost**: supply-declared `repost_of`, a leading 【轉貼/轉錄/轉載/轉發/分享】 marker, or identical non-empty normalized content from a different author published later. Declared links take precedence and can resolve across equal clocks. Reposts inherit the upstream clock and add no author. Missing, cyclic or chronologically inconsistent upstream links are reported in `unresolvedUpstream` and project a null publication clock.
 - **Identification**: the feed must name the symbol; it must be on the approved roster; content that names only a different rostered code is `content_contradicts_supply`. No name/fuzzy guessing.
-- **Projection**: evidence carries hashes (author, content), classification and original clock only; no body or raw author id; `metadata_link_only`, `candidate_discovery_eligible=false` until an independently reviewed original-content rights scope exists (same boundary as PTT).
+- **Projection**: evidence keeps identifiers, symbols, hashes (author, content), classification and the original clock. The body and raw author field are omitted. Links require HTTPS without user information, and projection removes query parameters and fragments. The projection stays `metadata_link_only` and `candidate_discovery_eligible=false` until an independently reviewed original-content rights scope exists (same boundary as PTT).
 - **Readiness**: `cmoneyArticleSupplyReadiness` requires `CMONEY_ARTICLE_SUPPLY_LICENSED=true`, a license scope ref, a real-sample SHA-256 and an https feed URL. It is not wired into `scrapeBullTalk`.
 
 ## Not done (acceptance gaps)
