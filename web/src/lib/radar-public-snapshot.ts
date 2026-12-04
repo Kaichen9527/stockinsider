@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { getSupabaseServerClient } from './supabase-server';
+import { isDemoMode } from './data-mode';
 import { STAGE_RULESET_VERSION } from './stage-classifier';
 import { CANDIDATE_RESEARCH_MODEL_VERSION } from './candidate-research';
 import type { CandidateShadowProgress, CandidateStageCard, RadarDailyPayload } from './types';
@@ -22,7 +23,7 @@ export type PublishedRadarSnapshot = {
 };
 
 export function radarPublicSnapshotsEnabled() {
-  return process.env.RADAR_PUBLIC_SNAPSHOTS_ENABLED !== 'disabled';
+  return !isDemoMode() && process.env.RADAR_PUBLIC_SNAPSHOTS_ENABLED !== 'disabled';
 }
 
 function compactText(value: unknown, max = 160) {
