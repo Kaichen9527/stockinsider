@@ -123,6 +123,7 @@ function officialName(value: string): string | null {
 }
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 const INDEX_OR_FUTURES = /期貨|現貨|台指|那斯達克|納斯達克|NQ|選擇權|大盤|指數|加權|費半|S&P|道瓊/iu;
+const NEGATED_ENDORSEMENT = /(?:不|未|沒(?:有)?)\s*(?:建議\s*)?(?:看好|看多|買進|加碼|推薦)/u;
 const SENTENCE_BREAK = /[。！？!?\n]/u;
 
 function canonicalBody(value: string): string {
@@ -204,11 +205,11 @@ function rejected(observation: Partial<MasaObservation>, reason: MasaRejection, 
 
 /** Evaluate one supplied observation. Throws nothing for source-shaped input. */
 export function evaluateMasaObservation(
-  input: MasaObservation,
+  input: MasaObservation | null | undefined,
   context: MasaContext,
   observedRoots: ReadonlySet<string> = new Set(),
 ): MasaEvaluation {
-  const observation = input as Partial<MasaObservation>;
+  const observation: Partial<MasaObservation> = input ?? {};
   if (observation.channel === 'cmoney_app_list') return rejected(observation, 'masa_app_list_no_authorized_supply');
   if (observation.channel !== 'threads_post' && observation.channel !== 'cmoney_note') {
     return rejected(observation, 'masa_channel_unsupported');
@@ -270,7 +271,8 @@ export function evaluateMasaObservation(
   }
   const clues: MasaClue[] = mentions.map(mention => {
     const sentence = sentenceAround(chars, mention.start, mention.end);
-    const stance = classifySourceStance(sentence);
+    const classified = classifySourceStance(sentence);
+    const stance = classified === 'endorsement' && NEGATED_ENDORSEMENT.test(sentence) ? 'neutral' : classified;
     const indexOrFuturesContext = INDEX_OR_FUTURES.test(sentence);
     const from = Math.max(0, mention.start - EXCERPT_BEFORE), to = Math.min(chars.length, mention.end + EXCERPT_AFTER);
     return {
@@ -297,25 +299,31 @@ export function evaluateMasaObservation(
 
 /** Evaluate a bounded batch: same-author quote captions are folded into their
  * observed root and identical bodies are counted once. */
-export function evaluateMasaBatch(inputs: readonly MasaObservation[], context: MasaContext): MasaEvaluation[] {
+export function evaluateMasaBatch(
+  inputs: readonly (MasaObservation | null | undefined)[],
+  context: MasaContext,
+): MasaEvaluation[] {
   if (!Array.isArray(inputs) || inputs.length > MAX_BATCH) throw Error('masa_batch_bound');
   const roots = new Set<string>();
   for (const item of inputs) {
-    const identity = item && (item.channel === 'threads_post' || item.channel === 'cmoney_note')
-      ? canonicalMasaUrl(item.channel, item.url) : null;
-    if (identity && !item.quotedRootUrl) roots.add(identity.id);
+    if (!item || item.quotedRootUrl) continue;
+    const identity = canonicalMasaUrl(item.channel, item.url);
+    if (identity) roots.add(identity.id);
   }
-  const seenContent = new Set<string>();
-  return inputs.map(item => {
-    const result = evaluateMasaObservation(item, context, roots);
-    if (result.status === 'accepted' && result.contentSha256) {
-      if (seenContent.has(result.contentSha256)) {
-        return { ...result, status: 'rejected' as const, reason: 'masa_duplicate_content' as const, clues: [] };
-      }
-      seenContent.add(result.contentSha256);
+  const evaluations = Array.from(inputs, item => evaluateMasaObservation(item, context, roots));
+  const preferredByContent = new Map<string, MasaEvaluation>();
+  for (const result of evaluations) {
+    if (result.status !== 'accepted' || !result.contentSha256) continue;
+    const preferred = preferredByContent.get(result.contentSha256);
+    // A member copy must not remove independently usable public evidence.
+    if (!preferred || (preferred.visibility === 'member' && result.visibility === 'public')) {
+      preferredByContent.set(result.contentSha256, result);
     }
-    return result;
-  });
+  }
+  return evaluations.map(result =>
+    result.status === 'accepted' && result.contentSha256 && preferredByContent.get(result.contentSha256) !== result
+      ? { ...result, status: 'rejected', reason: 'masa_duplicate_content', clues: [] }
+      : result);
 }
 
 /** Public surface: public-visibility items only; link, clock and locator, no text. */

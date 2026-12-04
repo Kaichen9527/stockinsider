@@ -77,6 +77,13 @@ test('negative and neutral mentions are not candidates', () => {
   assert.equal(evaluateMasaObservation(threads({ bodyText: '合成晶圓 今天開會。' }), context).clues[0].status, 'mention_without_direction');
 });
 
+test('an explicitly negated endorsement does not create a candidate', () => {
+  for (const bodyText of ['我不看好合成晶圓。', '合成晶圓 暫不建議買進。']) {
+    const result = evaluateMasaObservation(threads({ bodyText }), context);
+    assert.equal(result.clues[0].status, 'mention_without_direction');
+  }
+});
+
 test('quote caption folds into an observed root and an unobserved root is rejected', () => {
   const root = threads();
   const caption = threads({ url: 'https://www.threads.com/@masaathome/post/NONPROD002', quotedRootUrl: root.url, bodyText: '再看一次 合成晶圓 看好' });
@@ -89,6 +96,25 @@ test('quote caption folds into an observed root and an unobserved root is reject
 test('identical bodies are counted once across items', () => {
   const results = evaluateMasaBatch([threads(), threads({ url: 'https://www.threads.com/@masaathome/post/NONPROD003' })], context);
   assert.deepEqual(results.map(item => item.reason), [null, 'masa_duplicate_content']);
+});
+
+test('a member copy cannot suppress an independently accepted public observation', () => {
+  const publicItem = threads();
+  const memberItem = note({
+    visibility: 'member', completeness: 'full', memberRightsAttested: true,
+    bodyText: publicItem.bodyText,
+  });
+  for (const items of [[memberItem, publicItem], [publicItem, memberItem]]) {
+    const results = evaluateMasaBatch(items, context);
+    assert.equal(results.find(item => item.visibility === 'member')?.reason, 'masa_duplicate_content');
+    assert.deepEqual(projectMasaPublic(results).map(item => item.sourceUrl), [publicItem.url]);
+    assert.deepEqual(projectMasaPrivate(results).map(item => item.sourceUrl), [publicItem.url]);
+  }
+});
+
+test('an empty observation in a batch does not prevent valid items from being evaluated', () => {
+  const results = evaluateMasaBatch([null, threads()], context);
+  assert.deepEqual(results.map(item => item.reason), ['masa_channel_unsupported', null]);
 });
 
 test('identity, App list and clocks fail closed', () => {
