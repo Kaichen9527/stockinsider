@@ -5,12 +5,28 @@
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { locatePodcastStockMentions } from '../src/lib/podcast-rss.ts';
 
 export const REPLAY_SCHEMA = 'podcast-private-transcript-replay-v1';
 const MAX_TRANSCRIPT_BYTES = 8_000_000;
 const MAX_ROSTER_BYTES = 4_000_000;
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function receiptSource(value) {
+  if (typeof value !== 'string' || value.length > 1024 || /[?#]/u.test(value)) return null;
+  const url = URL.parse(value);
+  return url?.protocol === 'https:' && url.href === value && !url.username && !url.password ? value : null;
+}
+
+function receiptPublicationTime(value) {
+  if (typeof value !== 'string' || value.length > 29) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const canonical = date.toISOString();
+  const utc = canonical.replace(/\.000Z$/u, 'Z');
+  return value === canonical || value === utc || value === date.toUTCString() ? utc : null;
+}
 
 export function toTimedSegments(document) {
   const rows = document?.segments;
@@ -45,9 +61,10 @@ export function replayTranscript(document, transcriptBytes, rosterTexts) {
   const locators = locatePodcastStockMentions(segments, roster);
   return {
     schemaVersion: REPLAY_SCHEMA,
-    episode: typeof document.episode === 'string' ? document.episode : null,
-    source: typeof document.source === 'string' && /^https:\/\//.test(document.source) ? document.source : null,
-    audioSha256: [document.audioSha256, document.episodeSha256].find(v => typeof v === 'string') ?? null,
+    episode: typeof document.episode === 'string' && /^EP\d{1,8}$/u.test(document.episode) ? document.episode : null,
+    source: receiptSource(document.source),
+    publishedAt: receiptPublicationTime(document.publishedAt),
+    audioSha256: [document.audioSha256, document.episodeSha256].find(v => typeof v === 'string' && /^[a-f0-9]{64}$/u.test(v)) ?? null,
     transcriptFileSha256: sha256(transcriptBytes),
     segmentCount: segments.length,
     lastEndSeconds: segments.at(-1).endSeconds,
@@ -65,7 +82,7 @@ async function readBounded(path, limit) {
   return bytes;
 }
 
-if (import.meta.url === new URL(process.argv[1], 'file:').href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [transcriptPath, ...rosterPaths] = process.argv.slice(2);
   if (!transcriptPath || rosterPaths.length === 0) {
     throw Error('usage: replay-podcast-private-transcript.mjs transcript.json roster.csv [roster.csv...]');
@@ -73,6 +90,12 @@ if (import.meta.url === new URL(process.argv[1], 'file:').href) {
   const decoder = new TextDecoder('utf-8', { fatal: true });
   const transcriptBytes = await readBounded(transcriptPath, MAX_TRANSCRIPT_BYTES);
   const rosters = await Promise.all(rosterPaths.map(async path => decoder.decode(await readBounded(path, MAX_ROSTER_BYTES))));
-  const result = replayTranscript(JSON.parse(decoder.decode(transcriptBytes)), transcriptBytes, rosters);
+  let document;
+  try {
+    document = JSON.parse(decoder.decode(transcriptBytes));
+  } catch {
+    throw Error('transcript_json_invalid');
+  }
+  const result = replayTranscript(document, transcriptBytes, rosters);
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
 }
