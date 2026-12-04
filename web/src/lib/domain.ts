@@ -5,6 +5,7 @@ import { projectPublicPodcastSource, publicPodcastMention } from './podcast-publ
 import { isBullTalkRankingObservation } from './bulltalk-feed';
 import { calendarStockCandles } from './stock-chart-calendar';
 import { loadActiveCandidateSourceErrors, loadCandidateStageCards, runCandidateResearchCycle } from './candidate-research';
+import { collectPagedAuthorityRows } from './candidate-research-policy';
 import { reconcilePublishedCandidateTradePlanCoverage } from './candidate-trade-plan-coverage';
 import { screenedCandidateSymbols } from './candidate-screened-universe';
 import { markRadarPublicSnapshotsFailed, publishRadarPublicSnapshots } from './radar-public-snapshot';
@@ -18530,6 +18531,7 @@ export async function searchSourceDocuments(params?: {
   const q = compactText(params?.q || '') || null;
   const symbol = compactText(params?.symbol || '').toUpperCase() || null;
   const platform = compactText(params?.platform || '') || null;
+  const podcastOnly = platform === 'podcast';
   const verificationStatus = (params?.verificationStatus as VerificationStatus | undefined) || null;
   const themeKey = compactText(params?.themeKey || '') || null;
   const runId = compactText(params?.runId || '') || null;
@@ -18589,11 +18591,12 @@ export async function searchSourceDocuments(params?: {
   if (toIso) {
     query = query.lte('collected_at', toIso);
   }
-  if (q) {
-    const escaped = q.replace(/,/g, ' ').replace(/\./g, ' ').trim();
+  const keyword = q?.replace(/[,.]/gu, ' ').trim() || '';
+  const normalizedKeyword = keyword.toLowerCase();
+  if (keyword && !podcastOnly) {
     const fields = includeContentSearch
-      ? `title.ilike.%${escaped}%,summary.ilike.%${escaped}%,content_text.ilike.%${escaped}%`
-      : `title.ilike.%${escaped}%,summary.ilike.%${escaped}%`;
+      ? `title.ilike.%${keyword}%,summary.ilike.%${keyword}%,content_text.ilike.%${keyword}%`
+      : `title.ilike.%${keyword}%,summary.ilike.%${keyword}%`;
     query = query.or(fields);
   }
   if (symbol) query = query.contains('symbols', [symbol]);
@@ -18606,23 +18609,32 @@ export async function searchSourceDocuments(params?: {
 
   const start = (page - 1) * pageSize;
   const end = start + pageSize - 1;
-  const needsClientSideFiltering = Boolean(runId);
+  const needsClientSideFiltering = Boolean(runId) || podcastOnly;
   const fetchStart = needsClientSideFiltering ? 0 : start;
   const fetchEnd = needsClientSideFiltering ? Math.max(9_999, end) : end;
+  // Podcast rows must be projected before counting, keyword matching or slicing.
+  if (podcastOnly) query = query.order('id', { ascending: true });
+  const docsRequest = podcastOnly
+    ? collectPagedAuthorityRows(async (from, to) => {
+        const { data, error } = await query.range(from, to);
+        if (error) throw new Error(error.message);
+        return data ?? [];
+      }, { maxRows: 10_000, requireComplete: true }).then(data => ({ data, error: null, count: null }))
+    : query.range(fetchStart, fetchEnd);
   let auditsQuery = supabase
     .from('source_audits')
     .select('id,connector_run_id,platform,target_url,status,notes,created_at,snapshot_path,screenshot_path')
     .order('created_at', { ascending: false });
   auditsQuery = runId ? auditsQuery.eq('connector_run_id', runId).limit(500) : auditsQuery.limit(20);
   const [docsRes, runsRes, auditsRes, coverageRes, sourceRunLedger] = await Promise.all([
-    query.range(fetchStart, fetchEnd),
+    docsRequest,
     includeDiagnostics ? supabase
       .from('connector_runs')
       .select('id,connector_name,platform,status,records_written,error_summary,started_at,finished_at')
       .order('started_at', { ascending: false })
       .limit(20) : Promise.resolve({ data: [], error: null }),
     includeDiagnostics ? auditsQuery : Promise.resolve({ data: [], error: null }),
-    supabase.rpc('source_document_coverage', {
+    podcastOnly ? Promise.resolve({ data: [], error: null }) : supabase.rpc('source_document_coverage', {
       p_from: fromIso,
       p_to: toIso,
       p_platform: platform && platform !== 'all' ? platform : null,
@@ -18638,15 +18650,20 @@ export async function searchSourceDocuments(params?: {
   if (runsRes.error) throw new Error(runsRes.error.message);
   if (auditsRes.error) throw new Error(auditsRes.error.message);
   if (coverageRes.error) throw new Error(coverageRes.error.message);
-  const sourceEntityIds = [...new Set(((data as Row[]) || []).map((row) => String(row.source_entity_id || '')).filter(Boolean))];
+  const publicRows = ((data as Row[]) || []).map(projectPublicPodcastSource).filter(row => row !== null);
+  const sourceEntityIds = [...new Set(publicRows.map((row) => String(row.source_entity_id || '')).filter(Boolean))];
   const entityRes = sourceEntityIds.length
     ? await supabase.from('source_entities').select('id,display_name,entity_type').in('id', sourceEntityIds)
     : { data: [] as unknown[], error: null };
   if (entityRes.error) throw new Error(entityRes.error.message);
   const sourceEntityById = new Map(((entityRes.data as Row[]) || []).map((row) => [String(row.id), row]));
 
-  let mapped = ((data as Row[]) || [])
+  let mapped = publicRows
     .filter((row) => !isSourceDocNoise(row))
+    .filter((row) => {
+      if (!keyword || row.platform !== 'podcast') return true;
+      return [row.title, row.summary].some(value => String(value).toLowerCase().includes(normalizedKeyword));
+    })
     .map((row): SourceSearchResultItem => {
       const confidence = row.confidence == null ? null : toFiniteNumber(row.confidence, 0);
       const sourceEntity = sourceEntityById.get(String(row.source_entity_id || ''));
@@ -18730,7 +18747,7 @@ export async function searchSourceDocuments(params?: {
       to,
     },
     latestSourceAt: mapped[0]?.publishedAt || mapped[0]?.collectedAt || null,
-    coverage: ((coverageRes.data as Row[]) || []).map((row) => ({
+    coverage: podcastOnly ? (filteredTotal ? [{ platform: 'podcast', count: filteredTotal }] : []) : ((coverageRes.data as Row[]) || []).map((row) => ({
       platform: String(row.platform || ''),
       count: Number(row.count || 0),
     })),

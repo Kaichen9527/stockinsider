@@ -31,3 +31,26 @@ test('sources explorer shows connector status and audit evidence', async ({ page
 
   expect(errorNoise, `Unexpected browser errors:\n${errorNoise.join('\n')}`).toEqual([]);
 });
+
+test('podcast search publishes only current spoken locators', async ({ page }) => {
+  const response = await page.request.get('/api/sources/search?platform=podcast&q=口述定位');
+  expect(response.status()).toBe(200);
+  const results = await response.json();
+  expect(results.coverage).toEqual(
+    results.total ? [{ platform: 'podcast', count: results.total }] : [],
+  );
+  for (const item of results.items) {
+    expect(item.platform).toBe('podcast');
+    expect(item.title).toMatch(/口述定位$/u);
+    expect(item.summary).toMatch(
+      /^股票代號 [1-9]\d{3}，\d+(?:\.\d+)?–\d+(?:\.\d+)? 秒(?:。股票代號 [1-9]\d{3}，\d+(?:\.\d+)?–\d+(?:\.\d+)? 秒)*$/u,
+    );
+  }
+
+  await page.goto('/sources');
+  await page.getByPlaceholder('平台 (threads)').fill('podcast');
+  await page.getByPlaceholder('關鍵字', { exact: true }).fill('口述定位');
+  await page.getByRole('button', { name: '搜尋' }).click();
+  await expect(page).toHaveURL(/platform=podcast/u);
+  await expect(page.getByText(new RegExp(`共 ${results.total} 筆`, 'u'))).toBeVisible();
+});
