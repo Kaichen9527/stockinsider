@@ -19,3 +19,9 @@ References for publisher track variants and timing are [Podcast Namespace](https
 `web/scripts/replay-podcast-private-transcript.mjs` 讀取外接碟上的本機 ASR 逐字稿與當日兩市行情名冊，直接呼叫正式的 `locatePodcastStockMentions`，只輸出無原文的收據：分集、音訊與逐字稿雜湊、段數、末段時間、名冊代號數與定位。程式不寫資料庫、不造候選。逐字稿須段落起訖遞增且結束晚於開始，否則整份拒收。
 
 EP717 重放：2,348 段、末段 3029.58 秒、名冊 1,987 個四位數代號，明示代號定位 0。這只證明目前「標記加代號」規則沒有命中，並非整集沒有討論台股公司；口述公司名稱尚未解析。要新增名稱對照，須另案處理同名、簡稱與美股發行人，不得放寬現行代號規則。見[重放證據](evidence/2026-11-25-t05-gooaye-ep717-private-replay.json)。
+
+## 私有音訊重放（投資癮 EP356，T11）
+
+同一支重放腳本也接受「偏移截段」格式：段落以 `startSeconds`／`endSeconds` 記錄整集內的絕對秒數，音訊雜湊可用 `episodeSha256` 欄位，來源網址 `source` 會寫入收據。時間規則不變：起訖須遞增且結束晚於開始，否則整份拒收。
+
+EP356 的 06:00–09:30 本機 ASR 截段共 125 段、末段 566.7 秒，對 2026-11-24 兩市名冊 1,987 個四位數代號重放，明示代號定位為 0，候選寫入 0。人工複核的兩個段落（368.26–398.82 秒、509.88–538.34 秒）是主持人的融資變化與價量分歧市場評論，未確認任何台股發行人。因此本截段只完成 Podcast 的私人取樣與時間碼核對，不產生候選；整集覆蓋、口述公司名稱解析，以及作者文章、CMoney／PressPlay 專欄與 App 的授權和驗收仍各自未完成。見[重放證據](evidence/2026-11-25-t11-wealtholic-ep356-private-replay.json)。

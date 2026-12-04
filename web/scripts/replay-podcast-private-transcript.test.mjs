@@ -38,3 +38,18 @@ test('malformed, unordered or empty transcripts fail closed', () => {
   assert.throws(() => toTimedSegments(doc([{ start: 5, end: 6, text: 'x' }, { start: 1, end: 2, text: 'y' }])), /transcript_segment_invalid/);
   assert.throws(() => replayTranscript(doc([{ start: 0, end: 1, text: 'x' }]), bytes, ['日期,代號\n']), /roster_empty/);
 });
+
+test('offset-clip segments with startSeconds/endSeconds keep absolute times and identity', () => {
+  const result = replayTranscript({
+    source: 'https://example.com/ep', episodeSha256: 'b'.repeat(64),
+    segments: [
+      { startSeconds: 360, endSeconds: 361.5, text: '開場' },
+      { startSeconds: 368.26, endSeconds: 398.82, text: '台股 2330 現況' },
+    ],
+  }, bytes, [roster]);
+  assert.deepEqual(result.locators, [{ symbol: '2330', startSeconds: 368.26, endSeconds: 398.82 }]);
+  assert.equal(result.audioSha256, 'b'.repeat(64));
+  assert.equal(result.source, 'https://example.com/ep');
+  assert.equal(result.lastEndSeconds, 398.82);
+  assert.throws(() => toTimedSegments({ segments: [{ startSeconds: 5, endSeconds: 5, text: 'x' }] }), /transcript_segment_invalid/);
+});

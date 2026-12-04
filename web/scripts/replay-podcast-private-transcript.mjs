@@ -17,8 +17,9 @@ export function toTimedSegments(document) {
   if (!Array.isArray(rows) || rows.length === 0) throw Error('transcript_segments_missing');
   let previousStart = -1;
   return rows.map(row => {
-    const start = row?.start;
-    const end = row?.end;
+    // Local ASR clips use start/end; offset clips use startSeconds/endSeconds.
+    const start = row?.start ?? row?.startSeconds;
+    const end = row?.end ?? row?.endSeconds;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start
       || start < previousStart || typeof row.text !== 'string') throw Error('transcript_segment_invalid');
     previousStart = start;
@@ -45,7 +46,8 @@ export function replayTranscript(document, transcriptBytes, rosterTexts) {
   return {
     schemaVersion: REPLAY_SCHEMA,
     episode: typeof document.episode === 'string' ? document.episode : null,
-    audioSha256: typeof document.audioSha256 === 'string' ? document.audioSha256 : null,
+    source: typeof document.source === 'string' && /^https:\/\//.test(document.source) ? document.source : null,
+    audioSha256: [document.audioSha256, document.episodeSha256].find(v => typeof v === 'string') ?? null,
     transcriptFileSha256: sha256(transcriptBytes),
     segmentCount: segments.length,
     lastEndSeconds: segments.at(-1).endSeconds,

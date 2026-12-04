@@ -1,0 +1,30 @@
+{
+  "schemaVersion": "podcast-private-transcript-replay-v1",
+  "scope": "private analysis only; no audio, transcript text or candidate was stored in Git or the application ledger",
+  "card": "stockinsider#396 (T11)",
+  "episode": "EP356",
+  "publishedAt": "2026-11-22T06:36:24Z",
+  "officialFeed": "https://feeds.soundon.fm/podcasts/686ddd56-9b4d-4585-8e9d-31e722f989cf.xml",
+  "officialEpisode": "https://player.soundon.fm/p/686ddd56-9b4d-4585-8e9d-31e722f989cf/episodes/960322f6-34ad-457b-8775-ba651eb3c77d",
+  "publisherTranscript": false,
+  "audioBytes": 55264154,
+  "audioSha256": "2f9a5039a4f2441fed4709d5c1ecd95a4ade3e1ef8bccef958c5d60f4c2c1f4d",
+  "clip": { "startOffsetSeconds": 360, "lengthSeconds": 210, "note": "ASR segments carry absolute episode seconds; the clip covers 06:00-09:30 and was transcribed locally, not manually checked word by word" },
+  "transcriptFileSha256": "aeb33e18d564c89b8e00f85c1bfb9915a8c74ee1d57a94c6762da54bd10f0885",
+  "segmentCount": 125,
+  "lastEndSeconds": 566.7,
+  "roster": { "source": "2026-11-24 TWSE and TPEx daily quote files, four-digit ordinary codes", "codeCount": 1987 },
+  "resolver": "podcastStockCodes/explicit-marker (unchanged production resolver)",
+  "locators": [],
+  "status": "no_marked_roster_codes",
+  "candidateWrites": 0,
+  "reviewedCues": 2,
+  "limits": [
+    "The sample covers about 3.5 of the episode's minutes; the rest of EP356 is unanalysed",
+    "Neither a marked roster code nor an exact roster company name appears in the sample; numerals in the sample are index levels or amounts without a stock marker",
+    "The reviewed cues are host market commentary (margin balance change, price versus revenue divergence); no Taiwan issuer is identified, so no candidate is created",
+    "The resolver only accepts an explicit marker plus a roster code, so a zero result does not prove the episode never discussed a Taiwan issuer",
+    "Author-site articles, CMoney/PressPlay columns and the App remain separate channels with their own unmet rights and acceptance gaps"
+  ],
+  "reproduce": "node --experimental-strip-types web/scripts/replay-podcast-private-transcript.mjs <private clip transcript.json> <twse_quotes.csv> <tpex_quotes.csv>"
+}
