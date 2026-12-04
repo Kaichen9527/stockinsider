@@ -297,6 +297,12 @@ test('Invest J Thing admissions use registered program, channel, original time, 
   assert.deepEqual(parseInvestJThingsFeed(feed(entry.replace(channel, 'UCAnotherChannel')), tracks), []);
   assert.deepEqual(parseInvestJThingsFeed(feed(entry.replace('www.youtube.com', 'youtube.example')), tracks), []);
   assert.deepEqual(parseInvestJThingsFeed(feed(entry.replace(/<published>.*?<\/published>/u, '')), tracks), []);
+  assert.deepEqual(parseInvestJThingsFeed(feed(entry.replace('2026-11-17T', '2026-11-31T')), tracks), [],
+    'an impossible source publication date must not roll forward');
+  assert.deepEqual(parseInvestJThingsFeed(feed(entry.replace('T09:23:00', 'T24:00:00')), tracks), [],
+    'Atom publication hours must be within 00–23');
+  assert.deepEqual(parseInvestJThingsFeed(feed(entry.replace('2026-11-17T', '2024-02-29T')), tracks),
+    [{ title: '盤後市場觀察', link: episodeUrl, publishedAt: '2024-02-29T01:23:00.000Z' }]);
   assert.throws(() => parseInvestJThingsFeed(feed(entry + entry), tracks), /duplicate_episode/u);
   assert.throws(() => parseInvestJThingsFeed(feed().replace(channel.slice(2), 'another'), tracks), /channel_mismatch/u);
   assert.throws(() => parseInvestJThingsFeed(feed().replace('xmlns:yt=', 'xmlns:other='), tracks), /feed_invalid/u);

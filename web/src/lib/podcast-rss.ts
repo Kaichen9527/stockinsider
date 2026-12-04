@@ -150,8 +150,11 @@ export function parseInvestJThingsFeed(xml: string, registeredTracks: ReadonlyMa
       || (href !== link && href !== YOUTUBE_ORIGIN + '/shorts/' + id)) continue;
     const title = element(entry, ['title']);
     const date = element(entry, ['published']);
-    if (!title || /請\s*支\s*援\s*輸\s*贏/u.test(title.normalize('NFKC')) || !date
-      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u.test(date)) continue;
+    if (!title || /請\s*支\s*援\s*輸\s*贏/u.test(title.normalize('NFKC')) || !date) continue;
+    const timestamp = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u.exec(date);
+    if (!timestamp) continue;
+    const sourceDay = new Date(`${timestamp[1]}T00:00:00Z`);
+    if (!Number.isFinite(sourceDay.getTime()) || sourceDay.toISOString().slice(0, 10) !== timestamp[1]) continue;
     const time = Date.parse(date);
     if (!Number.isFinite(time)) continue;
     if (episodes.has(id)) throw Error('invest_j_things_duplicate_episode');

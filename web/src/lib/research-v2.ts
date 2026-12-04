@@ -10,6 +10,7 @@ import { THREADS_CANONICAL_ORIGIN } from './source-auth';
 import { APPROVED_TELEGRAM_PUBLIC_CHANNELS, RETIRED_SOURCE_CONNECTORS, UNAVAILABLE_TELEGRAM_PUBLIC_CHANNELS, authorizedPodcastRssAllowlist, podcastContentAnalyzable } from './source-policy';
 import { bullTalkLicenseReadiness, isBullTalkRankingObservation, parseLicensedBullTalkFeed, projectLicensedBullTalkRanking } from './bulltalk-feed';
 import { THREADS_KEYWORD_SEARCH_URL, assertThreadsKeywordSearchEndpoint } from './threads-api';
+import { projectPublicPodcastSource } from './podcast-public-evidence';
 import {
   derivePodcastLedgerSemantics, locatePodcastStockMentions, parsePodcastNamespaceFeed, podcastStockCodes,
   configuredPodcastTranscriptTracks, podcastTranscriptTrackKey, selectTimedPublisherTranscript, type PodcastArtifactReference,
@@ -5346,7 +5347,7 @@ export async function getSourceEntityDetail(entityId: string) {
   if (entityRes.error) throw new Error(entityRes.error.message);
   return {
     entity: entityRes.data,
-    documents: docsRes.data || [],
+    documents: ((docsRes.data as Row[]) || []).map(projectPublicPodcastSource).filter(row => row !== null),
     watchlists: watchlistsRes.data || [],
     discoveryQueue: (discoveryRes.data || []).filter((item) => String(item.platform || '') === String(entityRes.data?.platform || '')),
   };
