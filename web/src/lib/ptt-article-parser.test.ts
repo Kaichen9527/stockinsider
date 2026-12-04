@@ -164,6 +164,39 @@ test('T04 retained clock projection rejects normalized civil dates and microseco
     assert.equal(projectPttBodyObservation(proof, url, available, cutoff).reason, 'source_availability_clock_invalid');
   }
 });
+test('T04 two body-local stocks and a market-wide post retain their original acquisition boundary', () => {
+  const sameCutoff = '2026-01-05T21:30:00+08:00';
+  const nextCutoff = '2026-01-06T21:30:00+08:00';
+  const afterCutoff = '2026-01-05T21:30:00.000001+08:00';
+  const laterReplay = '2026-01-06T21:30:00.000001+08:00';
+  const cases = [
+    { body: '1. 標的：4763 合成公司甲', symbols: ['4763'] },
+    { body: '1. 標的：2330 合成公司乙', symbols: ['2330'] },
+    { body: '大盤空方觀察，僅討論整體市場。', symbols: [] },
+  ];
+
+  for (const [index, { body, symbols }] of cases.entries()) {
+    const articleUrl = url.replace('.A.000.html', `.A.00${index + 1}.html`);
+    const value = collector({ html: html(body), documentUrl: articleUrl, title: 'Synthetic', observedAt: afterCutoff, ...context });
+    assert.equal(value.article.status, 'body_read');
+    assert.equal(value.article.clockConsistent, true);
+    assert.deepEqual([...value.provenance.body_symbols], symbols);
+
+    const sameDay = projectPttBodyObservation(value.provenance, articleUrl, afterCutoff, sameCutoff);
+    const atCutoff = projectPttBodyObservation(value.provenance, articleUrl, sameCutoff, sameCutoff);
+    const nextDay = projectPttBodyObservation(value.provenance, articleUrl, afterCutoff, nextCutoff);
+    const freshReplay = projectPttBodyObservation(value.provenance, articleUrl, laterReplay, nextCutoff);
+    const expectedReason = symbols.length ? null : 'body_local_symbol_basis_missing_or_partial';
+    assert.equal(sameDay.reason, 'source_availability_clock_invalid');
+    assert.equal(atCutoff.reason, expectedReason);
+    assert.equal(nextDay.reason, expectedReason);
+    assert.equal(nextDay.status, symbols.length ? 'ready_observation' : 'blocked');
+    assert.deepEqual(nextDay.symbols, symbols);
+    assert.equal(nextDay.researchAdmissionAuthority, false);
+    assert.equal(nextDay.independentOriginVerified, false);
+    assert.equal(freshReplay.reason, 'source_availability_clock_invalid');
+  }
+});
 test('T04 actual collector will not mark a header later than acquisition valid for legacy mentions/signals', () => {
   const value = collector({ html: html('股票 4763 合成公司甲'), documentUrl: url, title: 'Synthetic', observedAt: '2026-01-03T03:59:59.999999Z', ...context });
   assert.equal(value.article.clockConsistent, true); assert.equal(value.publicationValid, false);
