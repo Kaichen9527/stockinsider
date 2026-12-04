@@ -53,6 +53,15 @@ Evidence: docs/operations/2026-11-15/launch-radar/ptt-external-four-byte-followu
 Evidence: docs/operations/2026-11-15/launch-radar/PTT-BODY.md and ptt-body-checks.json. NativeHOLD/A1/originalPRhead/release remain unchanged; official supply is the next independent source slice.
 
 
+### T04 public PTT body positive/negative replay (2026-11-25)
+
+- [x] Three public Stock articles parsed offline with fixed `ptt-own-body-v3` (source 41f2415): 3/3 bodies read, publication/ID clocks consistent. Two independent originals each resolve one TWSE-roster listed common stock; one market-wide bearish article has no symbol and is excluded.
+- [x] Observation clocks: all three acquired after the 2026-11-25 21:30 cutoff and blocked (`source_availability_clock_invalid`); offline 2026-11-26 cutoff yields 2 `ready_observation` and 1 `body_local_symbol_basis_missing_or_partial`. Parser suite 19/19 re-run.
+- [ ] Re-collect the two positives on the next trading day under a live clock; original-body scope/rights, independent origin and rights-qualified queue admission remain incomplete. No queue write, publication or candidate.
+
+Evidence: docs/operations/2026-11-25/vnext/t04-ptt-public-body-positive-negative.json (no URLs, text, authors, comments or codes).
+
+
 ### Current callable owner / fixed-score checkpoint
 
 - [x] Default-disabled standard Google OIDC production path: actual Next login/callback/logout/session/research routes, private UI and public static navigation; controlled local IdP only in explicit trusted test bootstrap. Exact issuer/audience/subject/signature/state/nonce/PKCE, bounded short opaque sessions, CSRF, replay/cancellation and no-store isolation.

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": "stockinsider-t04-ptt-public-body-positive-negative-v1",
+  "recordedFor": "2026-11-25 Asia/Taipei",
+  "ticket": "T04 #389",
+  "sourceCommit": "41f2415f664b01b845870fc27e52de806de3e986",
+  "parser": "ptt-own-body-v3",
+  "stockAuthority": "TWSE t187ap03_L roster",
+  "stage": "Mac local private retrospective; public HTTPS read of three Stock articles; offline parse only",
+  "bodiesRead": 3,
+  "bodyAndPublicationClockConsistent": 3,
+  "originalOwnBody": 3,
+  "outcomes": {
+    "singleListedCommonStockPositive": 2,
+    "marketWideBearishNoSymbolExcluded": 1
+  },
+  "sameDayObservation": {
+    "cutoff": "2026-11-25 21:30 Asia/Taipei",
+    "acquiredAfterCutoff": 3,
+    "blocked": 3,
+    "reason": "source_availability_clock_invalid"
+  },
+  "nextCutoffOfflineObservation": {
+    "cutoff": "2026-11-26",
+    "ready_observation": 2,
+    "blocked": 1,
+    "blockedReason": "body_local_symbol_basis_missing_or_partial"
+  },
+  "controls": {
+    "separateEarlierFourArticleBatch": {
+      "parsed": 4,
+      "replyOrRepost": 2,
+      "symbolsPassingStrictBodyRule": 0,
+      "validObservationsAtCutoff": 0
+    }
+  },
+  "privateReceiptSha256": "5bfe08eb1b57f38d5692fab84ffa5587c09d2892086ba33cfd17dc79b607884d",
+  "authority": {
+    "queueWritten": false,
+    "published": false,
+    "candidateEmitted": false,
+    "rightsQualified": false,
+    "independentOriginVerified": false,
+    "researchAdmission": false
+  },
+  "omitted": ["article URLs", "article text", "authors", "comments", "IP", "stock codes"],
+  "remaining": [
+    "Re-collect the two positives on the next trading day under a live availability clock",
+    "Original-body scope and rights binding before any candidate admission",
+    "Source-of-record and repost de-duplication against independent origin"
+  ],
+  "tests": {
+    "command": "cd web && npm ci --ignore-scripts && node --test src/lib/ptt-article-parser.test.ts",
+    "node": "22.23.3",
+    "passed": 19,
+    "failed": 0
+  }
+}
