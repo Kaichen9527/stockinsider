@@ -18646,7 +18646,8 @@ export async function searchSourceDocuments(params?: {
   const sourceEntityById = new Map(((entityRes.data as Row[]) || []).map((row) => [String(row.id), row]));
 
   let mapped = ((data as Row[]) || [])
-    .filter((row) => !isSourceDocNoise(row))
+    .map(projectPublicPodcastSource)
+    .filter((row): row is Row => row !== null && !isSourceDocNoise(row))
     .map((row): SourceSearchResultItem => {
       const confidence = row.confidence == null ? null : toFiniteNumber(row.confidence, 0);
       const sourceEntity = sourceEntityById.get(String(row.source_entity_id || ''));
