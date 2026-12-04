@@ -47,9 +47,13 @@ test('rights changes restart cache enumeration without resetting original extrac
  const source=fs.readFileSync('web/src/lib/vnext/http.ts','utf8'),cycle=fs.readFileSync('web/src/lib/vnext/research-cycle.ts','utf8');assert.ok(source.includes("import('./source-window-worker.ts')).runSourceWindowWorker(identity)"));assert.ok(cycle.includes("import('./source-window-worker.ts')).runSourceWindowWorker(identity)"));
 });
 
-test('actual keyset page retains PostgreSQL microsecond ordering and refuses clock drift beyond its frozen cutoff',async()=>{
+test('actual keyset page retains PostgreSQL microsecond ordering and rejects collection before publication',async()=>{
  const rows=[],f=lab({rows});const before=new Date(Date.now()-86400000).toISOString().replace(/\.\d{3}Z$/u,'.123000Z');rows.push(f.seed(1,{published_at:before.replace('123000','123999'),collected_at:before.replace('123000','124000')}),f.seed(2,{published_at:before.replace('123000','123001'),collected_at:before.replace('123000','124000')}));const result=await f.run();assert.equal(result.selected,2);assert.equal(f.progress[0].metadata.accounted,2);assert.equal(f.progress[0].metadata.finished,true);
- const malformed=[],bad=lab({rows:malformed});malformed.push(bad.seed(1,{collected_at:'2026-10-22T00:00:00.000001Z',published_at:'2026-10-22T00:00:00.000002Z'}));await assert.rejects(bad.run,/cache_window_row/);assert.equal(bad.progress.length,0);assert.equal(bad.reservations,0);
+ // Keep the malformed row inside the rolling cache window so it reaches the worker.
+ const malformed=[],bad=lab({rows:malformed});
+ malformed.push(bad.seed(1,{collected_at:before.replace('123000','123001'),published_at:before.replace('123000','123002')}));
+ await assert.rejects(bad.run,/cache_window_row/);
+ assert.equal(bad.progress.length,0);assert.equal(bad.reservations,0);
 });
 
 // Run the configured producer twice: unresolved receipts must never become
