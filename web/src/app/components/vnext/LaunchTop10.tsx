@@ -25,6 +25,14 @@ export default function LaunchTop10({read}:{read:LaunchRankingRead}) {
       <p className="mt-2 text-sm">基本面與估值：尚無可用資料，不參與此分數。</p>
     </article>)}</div>
     {snapshot&&<p className="mt-4 text-sm">本版候選 {snapshot.candidates.length} 檔；必要資料與審查完整後才列入 Top 10。</p>}
-    {snapshot&&snapshot.changes.length>0&&<details className="mt-3 text-sm"><summary>本版進出與維持</summary><ul className="mt-2 list-disc pl-5">{snapshot.changes.map((change,index)=><li key={`${change.symbol}-${index}`}>{change.symbol}：{change.kind==='entered'?'加入':change.kind==='maintained'?'維持':'退出'}本版</li>)}</ul></details>}
+    {snapshot&&snapshot.changes.length>0&&<details className="mt-3 text-sm">
+      <summary>本版進出與維持</summary>
+      <ul className="mt-2 list-disc pl-5">{snapshot.changes.map((change,index)=><li key={`${change.symbol}-${index}`}>
+        {change.symbol}：{change.kind==='entered'?'加入':change.kind==='maintained'?'維持':'退出'}本版
+        {' · '}{change.reason==='launch_complete_source_recomputed'?'以完整來源資料重算後列入本版前十名'
+          :change.reason==='launch_complete_ranking_transition'?'本版完整重算後未列入前十名'
+          :'此版本沒有可顯示的具體原因'}
+      </li>)}</ul>
+    </details>}
   </div>;
 }

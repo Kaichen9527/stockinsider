@@ -9,6 +9,7 @@ const args=process.argv.slice(2);
 if(args.length!==2||args[0]!=='--port'||!/^\d{4,5}$/.test(args[1])||Number(args[1])<1024||Number(args[1])>65535)throw Error('launch_test_bridge_arguments');
 const modes=new Set(['ready','chart','empty','not_published','producer_unavailable','schema_unavailable','outage','expired','short_expiry','partial','private','wrong_policy','reported_eps','reported_eps_private','issuer_forecasts','issuer_forecast_misbound']);
 modes.add('candidate_pool');
+modes.add('ranking_changes');
 const candidateSnapshots = [
   ['2026-11-09', 901, [['2301', 'waiting'], ['2302', 'eligible']]],
   ['2026-11-10', 902, [['2301', 'waiting'], ['2303', 'eligible', '24']]],
@@ -54,7 +55,7 @@ const server=http.createServer(async(request,response)=>{
       const input=await body(request);if(Object.keys(input).join('|')!=='mode'||!modes.has(input.mode))return json(response,400,{error:'synthetic_mode_invalid'});
       mode=input.mode;
       const clock=outcomeModes.has(mode)?outcomeFixture.ref.signalSession+'T13:31:00Z':new Date().toISOString();
-      packet=launchRankingFixture(mode==='empty'?0:1,true,clock,mode==='chart');controls++;
+      packet=launchRankingFixture(mode==='empty'?0:mode==='ranking_changes'?2:1,true,clock,mode==='chart');controls++;
       if(mode==='chart')packet.detail.chart.candles.at(-1).high=108;
       // Only an explicit test-control write replaces a synthetic packet.
       // Repeated RPC reads never refresh a proof, source or publication clock.
@@ -63,6 +64,15 @@ const server=http.createServer(async(request,response)=>{
       if(mode==='partial')Object.assign(packet.snapshot.members[0],{availableWeight:80,totalScore:null});
       if(mode==='private')Object.assign(packet,{rawOriginal:'DO_NOT_RENDER_PRIVATE_FIXTURE'});
       if(mode==='wrong_policy')packet.snapshot.policyVersion='stockinsider-vnext-20-v1';
+      if(mode==='ranking_changes'){
+        packet.snapshot.previousRankingRunId='00000000-0000-4000-8000-000000000899';
+        packet.snapshot.changes=[
+          {symbol:'5274',kind:'maintained',reason:'launch_complete_source_recomputed'},
+          {symbol:'5275',kind:'entered',reason:'launch_complete_source_recomputed'},
+          {symbol:'2302',kind:'exited',reason:'launch_complete_ranking_transition'},
+          {symbol:'2303',kind:'exited',reason:'SYNTHETIC_UNKNOWN_CHANGE_REASON'},
+        ];
+      }
       const citation=packet.detail?.citations[0];
       if(/^citation_\d+$/u.test(mode))citation.url=unsafeCitations[Number(mode.slice('citation_'.length))];
       if(mode==='citation_missing_rights')delete citation.publicRights;

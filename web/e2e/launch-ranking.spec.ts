@@ -3,6 +3,22 @@ const port=process.env.LAUNCH_RANKING_BROWSER_BRIDGE_PORT;
 if(!port||!/^\d{4,5}$/u.test(port))throw Error('controlled_launch_rpc_bridge_required');
 const bridge=`http://127.0.0.1:${port}`,headers={'x-test-control':'launch-ui-test-only'};
 test.beforeEach(async({request})=>{expect((await request.post(bridge+'/__fixture/control',{headers,data:{mode:'ready'}})).ok()).toBeTruthy();});
+
+test('home explains frozen ranking changes without echoing unknown reason codes', async ({ page, request }) => {
+  const control = await request.post(bridge + '/__fixture/control', { headers, data: { mode: 'ranking_changes' } });
+  expect(control.ok()).toBeTruthy();
+  await page.goto('/');
+  const changes = page.getByTestId('launch-top10').locator('details');
+  await changes.getByText('本版進出與維持').click();
+  await expect(changes.getByRole('listitem')).toHaveText([
+    '5274：維持本版 · 以完整來源資料重算後列入本版前十名',
+    '5275：加入本版 · 以完整來源資料重算後列入本版前十名',
+    '2302：退出本版 · 本版完整重算後未列入前十名',
+    '2303：退出本版 · 此版本沒有可顯示的具體原因',
+  ]);
+  await expect(changes).not.toContainText('SYNTHETIC_UNKNOWN_CHANGE_REASON');
+});
+
 test('real Home/stock route reads newpolicy Top10/nullfinance/16rules through exactnewRPC withoutlegacyfallback',async({page,request},info)=>{
   await page.goto('/');const home=page.getByTestId('launch-home');await expect(home).toBeVisible();await expect(home.locator(':scope > section')).toHaveCount(2);
   await expect(page.getByTestId('launch-ranked-member')).toHaveCount(1);await expect(home).toContainText('技術 70、籌碼 20、市場 10');
