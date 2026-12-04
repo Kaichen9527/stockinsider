@@ -21,6 +21,18 @@ test('calendar weeks split Monday independently of holiday/missing row counts an
   result.periods[0].sourceDates.push('mutated'); result.candles[0].close = 99;
   assert.deepEqual(source, before);
 });
+test('a Taipei calendar week spanning two months aggregates into one OHLCV candle', () => {
+  const september = { ...bar('2026-09-30', 11, 8), open: 10, high: 16, low: 7 };
+  const october = { ...bar('2026-10-01', 13, 5), open: 11, high: 14, low: 9 };
+  const source = [october, september];
+  const cutoff = '2026-10-02T13:00:00Z';
+  const weekly = calendarStockCandles(source, 'weekly', cutoff);
+  assert.deepEqual(weekly.candles, [{ time: '2026-10-01', open: 10, high: 16, low: 7, close: 13 }]);
+  assert.deepEqual(weekly.periods.map(({ periodStart, sourceDates, volume }) => ({ periodStart, sourceDates, volume })), [
+    { periodStart: '2026-09-28', sourceDates: ['2026-09-30', '2026-10-01'], volume: 13 },
+  ]);
+  assert.deepEqual(calendarStockCandles(source, 'monthly', cutoff).periods.map(period => period.volume), [8, 5]);
+});
 test('calendar month and year boundaries do not group 21 sessions; incomplete monthly volume remains null', () => {
   const result = calendarStockCandles([bar('2026-01-02'), bar('2025-12-31', 10, null), bar('2026-01-05', 11)], 'monthly', '2026-01-05T13:00:00Z');
   assert.deepEqual(result.periods.map(p => [p.periodStart, p.provisional, p.volume]), [['2025-12-01', false, null], ['2026-01-01', true, 20]]);
