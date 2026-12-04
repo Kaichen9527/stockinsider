@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "stockinsider-t12-spoken-cue-receipt-v1",
+  "task": "T12",
+  "issue": 397,
+  "basis": "41f2415f6",
+  "source": {
+    "program": "財報狗 - 掌握台股美股時事議題",
+    "episode": 581,
+    "officialPage": "https://open.firstory.fm/story/cmwrzzv9v044b01ti7w81exze",
+    "publishedAtUtc": "2026-11-22T23:02:08Z",
+    "publishedAtTaipei": "2026-11-23 07:02:08",
+    "industryReport": "https://statementdog.com/industry_reports/55",
+    "publisherDescriptionChapters": ["00:19", "23:15", "38:12", "55:18"],
+    "publisherTranscriptArtifact": false
+  },
+  "privateAcquisition": {
+    "feedObservedAt": "2026-11-25T15:05:06Z",
+    "episodeBytes": 54180909,
+    "episodeSha256": "18e624d464f6af2773587babb1438f27295674fef6d0df5807aafaadb149b385",
+    "storedOn": "external drive, private; never committed or published",
+    "clip": { "startSeconds": 1410, "endSeconds": 1630 },
+    "transcription": "private local ASR, no paid API, not a publisher transcript",
+    "transcriptSha256": "7767c2ca84ff0ff854fd14314f262ab0bad469ae3ba9f27fd5d9da2f51818042",
+    "segments": 126
+  },
+  "spokenCues": [
+    {
+      "startSeconds": 1410,
+      "endSeconds": 1454,
+      "kind": "host_opinion",
+      "context": "US AI-compute export control; host assumption about Singapore revenue and China use, not a company-disclosed China figure",
+      "taiwanStockMentions": 0,
+      "qualifiedTaiwanCandidate": false
+    },
+    {
+      "startSeconds": 1512.32,
+      "endSeconds": 1551.7,
+      "kind": "host_opinion",
+      "context": "Host inference that compute controls hit data centers first, using a US company as the example",
+      "taiwanStockMentions": 0,
+      "qualifiedTaiwanCandidate": false
+    }
+  ],
+  "replay": {
+    "command": "node --experimental-strip-types web/scripts/replay-podcast-spoken-cues.mjs <private transcript> <private analysis>",
+    "symbolUniverse": "every four-digit code 1000-9999",
+    "taiwanNamesInClip": 0,
+    "qualifiedCandidates": 0,
+    "transcriptTextPublished": false
+  },
+  "tests": {
+    "file": "web/src/lib/podcast-spoken-cue-review.test.ts",
+    "command": "node --experimental-strip-types --test web/src/lib/podcast-spoken-cue-review.test.ts",
+    "pass": 3,
+    "failed": 0
+  },
+  "limits": [
+    "Cue windows are checked against the private ASR, which was not verified word for word.",
+    "Only the 23:30-27:10 clip was transcribed; the rest of the episode is unreviewed.",
+    "Statementdog has no recorded content-analysis grant and its terms require prior written permission, so nothing from this episode is exposed publicly and no writer was called.",
+    "The locator matches explicit Taiwan stock codes only; a clip naming a Taiwan company without its code would not be located."
+  ],
+  "result": "Real spoken-time evidence with correct US/industry context, but zero Taiwan candidates. T12 acceptance of a candidate stays open until an authorized episode or article binds a Taiwan stock to a spoken cue and its original publication time.",
+  "candidatePublished": false,
+  "productionDataWrites": false,
+  "additionalPaidSpend": false
+}

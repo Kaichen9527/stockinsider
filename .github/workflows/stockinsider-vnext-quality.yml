@@ -586,6 +586,8 @@ jobs:
           PYCODE
       - name: Public podcast locator privacy contract
         run: node --experimental-strip-types --test web/src/lib/podcast-public-evidence.test.ts
+      - name: Spoken cue review contract
+        run: node --experimental-strip-types --test web/src/lib/podcast-spoken-cue-review.test.ts
       - name: Internal planner and legacy report role boundaries (synthetic PostgreSQL)
         env:
           TZ: UTC
