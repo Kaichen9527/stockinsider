@@ -13,3 +13,9 @@ References for publisher track variants and timing are [Podcast Namespace](https
 若創作者以 RSS 之外的方式提供可分析的定時逐字稿，受保護的設定 `PODCAST_AUTHORIZED_TRANSCRIPT_TRACKS` 可登錄 JSON 陣列。每筆填入 `feedUrl`、`episodeUrl`、`url`、`type`、`language` 及 `utf8Sha256`。分集的 URL 必須與同一允許清單 RSS 項目完全相符，並沿用既有內容授權與來源網域。逐字稿網址不帶憑證、查詢參數或頁內識別，雜湊以 UTF-8 稿件內容計算。保管真實網址及授權依據於既有私有設定，不提交 Git。
 
 指定稿件失敗時，該集保持內容缺口。VTT、SRT 或時間碼 JSON 通過雜湊與時點驗證後，可保存口述定位以及證據版本。整集覆蓋、真實公司識別和獨立審查需依實際稿件分別驗收。
+
+## 私有音訊重放（EP717）
+
+`web/scripts/replay-podcast-private-transcript.mjs` 讀取外接碟上的本機 ASR 逐字稿與當日兩市行情名冊，直接呼叫正式的 `locatePodcastStockMentions`，只輸出無原文的收據：分集、音訊與逐字稿雜湊、段數、末段時間、名冊代號數與定位。程式不寫資料庫、不造候選。逐字稿須段落起訖遞增且結束晚於開始，否則整份拒收。
+
+EP717 重放：2,348 段、末段 3029.58 秒、名冊 1,987 個四位數代號，明示代號定位 0。這只證明目前「標記加代號」規則沒有命中，並非整集沒有討論台股公司；口述公司名稱尚未解析。要新增名稱對照，須另案處理同名、簡稱與美股發行人，不得放寬現行代號規則。見[重放證據](evidence/2026-11-25-t05-gooaye-ep717-private-replay.json)。

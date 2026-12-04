@@ -586,6 +586,8 @@ jobs:
           PYCODE
       - name: Public podcast locator privacy contract
         run: node --experimental-strip-types --test web/src/lib/podcast-public-evidence.test.ts
+      - name: Private podcast transcript replay contract
+        run: node --experimental-strip-types --test web/scripts/replay-podcast-private-transcript.test.mjs
       - name: Internal planner and legacy report role boundaries (synthetic PostgreSQL)
         env:
           TZ: UTC
