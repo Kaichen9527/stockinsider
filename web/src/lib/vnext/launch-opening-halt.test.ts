@@ -55,3 +55,62 @@ test('ambiguous paired times are refused rather than promoting a halt candidate'
   const source='1,5310,範例,1151113,080000,1151116,080000\n2,5310,範例,1151113,083000,1151116,080000';
   assert.throws(()=>deriveLaunchSuspendedOpening(input,rowCapture(source)),/launch_opening_halt_interval_conflict/);
 });
+
+// Real TPEx tpex_spendi_history rows (8087, serials 365-366; 8426, serials 369-370), copied verbatim from
+// the full 372-row response observed 2026-12-04T12:30:39Z (full-file sha256 38de1822...1b6; see
+// docs/operations/2026-12-04/vnext/t09-tpex-opening-halt-real-control.json). Suspension and resumption
+// arrive as separate rows. Only the price bar below is synthetic, and no ranking signal exists.
+const tpexSource='https://www.tpex.org.tw/openapi/v1/tpex_spendi_history';
+const tpexRow=(serial:string,code:string,name:string,from:string[],to:string[])=>({Date:'115',Serial:serial,
+  SecuritiesCompanyCode:code,CompanyName:name,DateOfSuspendedTrading:from[0],TimeOfSuspendedTrading:from[1],
+  DateOfResumedTrading:to[0],TimeOfResumedTrading:to[1]});
+const tpexRows=[
+  tpexRow('365','8087','麗升能源',['1151201','080000'],['','']),
+  tpexRow('366','8087','麗升能源',['',''],['1151202','080000']),
+  tpexRow('369','8426','紅木-KY',['1151112','080000'],['','']),
+  tpexRow('370','8426','紅木-KY',['',''],['1151113','080000']),
+];
+const tpexCapture=(clocks={observedAt:'2026-12-04T12:30:39Z',recordedAt:'2026-12-04T12:30:40Z'})=>{
+  const body=Buffer.from(JSON.stringify(tpexRows),'utf8');
+  return {market:'TPEX' as const,url:tpexSource,sha256:createHash('sha256').update(body).digest('hex'),body,...clocks};
+};
+const tpexNext={session:'2026-12-01',openAt:'2026-12-01T01:00:00Z',closeAt:'2026-12-01T05:30:00Z',
+  knownAt:'2026-12-01T07:00:00Z',status:'completed' as const};
+const tpexInput:LaunchOutcomeInput={...input,asOf:'2026-12-04T12:31:00Z',
+  signal:{...input.signal,market:'TPEX',symbol:'8087',session:'2026-11-30',cutoff:'2026-11-30T13:30:00Z'},sessions:[tpexNext]};
+
+test('a real TPEx halt covering the 12/01 open is unfillable and the 12/02 resumption is never borrowed',()=>{
+  const capture=tpexCapture();
+  const opening=deriveLaunchSuspendedOpening(tpexInput,capture);
+  assert.equal(opening?.reason,'suspended');
+  assert.equal(opening?.session,'2026-12-01');
+  assert.equal(opening?.rawOpen,null);
+  const nextDayBar={session:'2026-12-02',rawOpen:'50',open:'50',high:'51',low:'49',close:'50',
+    priceRevision:policyRevision,basisRevision:policyRevision,availableAt:'2026-12-02T07:00:00Z'};
+  const dayAfter={session:'2026-12-02',openAt:'2026-12-02T01:00:00Z',closeAt:'2026-12-02T05:30:00Z',
+    knownAt:'2026-12-02T07:00:00Z',status:'completed' as const};
+  const result=evaluateLaunchOutcome({...tpexInput,sessions:[tpexNext,dayAfter],bars:[nextDayBar],opening});
+  assert.equal(result.execution.status,'unfillable');
+  assert.equal(result.execution.nextSession,'2026-12-01');
+  assert.equal(result.execution.fill,null);
+});
+
+test('a real TPEx resumption at 08:00 is not a halt at the 09:00 open',()=>{
+  const resumed={...tpexInput,signal:{...tpexInput.signal,symbol:'8426',session:'2026-11-12',cutoff:'2026-11-12T13:30:00Z'},
+    sessions:[{...next}]};
+  assert.equal(deriveLaunchSuspendedOpening(resumed,tpexCapture()),null);
+  const haltedDay={...resumed,sessions:[{...next,session:'2026-11-12',openAt:'2026-11-12T01:00:00Z',closeAt:'2026-11-12T05:30:00Z',
+    knownAt:'2026-11-12T07:00:00Z'}]};
+  assert.equal(deriveLaunchSuspendedOpening(haltedDay,tpexCapture())?.reason,'suspended');
+});
+
+test('the December capture cannot be replayed into the original close cutoff',()=>{
+  const capture=tpexCapture();
+  for(const asOf of ['2026-11-30T13:30:00Z','2026-12-01T05:30:00Z','2026-12-04T12:30:39Z']){
+    assert.equal(deriveLaunchSuspendedOpening({...tpexInput,asOf},capture),null);
+  }
+  assert.equal(deriveLaunchSuspendedOpening({...tpexInput,asOf:'2026-12-04T12:30:40Z'},capture)?.reason,'suspended');
+  const atCutoff={...tpexInput,asOf:'2026-11-30T13:30:00Z',sessions:[{...tpexNext,knownAt:'2026-11-30T10:00:00Z',status:'scheduled' as const}]};
+  assert.notEqual(evaluateLaunchOutcome({...atCutoff,opening:deriveLaunchSuspendedOpening(atCutoff,capture)}).execution.status,'unfillable');
+  assert.equal(deriveLaunchSuspendedOpening(tpexInput,{...capture,market:'TWSE'}),null);
+});

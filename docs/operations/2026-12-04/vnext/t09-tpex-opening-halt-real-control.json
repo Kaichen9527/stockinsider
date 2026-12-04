@@ -1,0 +1,34 @@
+{
+  "schema": "stockinsider-t09-tpex-opening-halt-real-control-v1",
+  "card": "stockinsider#394",
+  "source": {
+    "market": "TPEX",
+    "url": "https://www.tpex.org.tw/openapi/v1/tpex_spendi_history",
+    "observedAt": "2026-12-04T12:30:39Z",
+    "fullResponseBytes": 81700,
+    "fullResponseRows": 372,
+    "fullResponseSha256": "38de18224a943835e64e2bdb65be71e10a0dbbf7ec793a28772e63084c8ff1b6",
+    "note": "Suspension and resumption are separate rows; the test fixture keeps only serials 365-366 (8087) and 369-370 (8426), copied verbatim."
+  },
+  "controls": [
+    {
+      "symbol": "8087",
+      "suspendedAt": "2026-12-01T08:00:00+08:00",
+      "resumedAt": "2026-12-02T08:00:00+08:00",
+      "assumedSignalSession": "2026-11-30",
+      "expected": "12/01 09:00 opening is inside the halt: execution unfillable, nextSession stays 2026-12-01, a 12/02 open is never borrowed"
+    },
+    {
+      "symbol": "8426",
+      "suspendedAt": "2026-11-12T08:00:00+08:00",
+      "resumedAt": "2026-11-13T08:00:00+08:00",
+      "expected": "11/12 open is halted; 11/13 resumes before the 09:00 open so it is not treated as a halt"
+    }
+  ],
+  "cutoffRule": "A capture observed 2026-12-04 is excluded for asOf 2026-11-30T13:30Z, 2026-12-01T05:30Z and exactly its own observation instant; it is accepted only once recordedAt <= asOf.",
+  "test": "web/src/lib/vnext/launch-opening-halt.test.ts",
+  "rankingSignalCreated": false,
+  "orderFillClaimed": false,
+  "priceBarsSynthetic": true,
+  "productionWrites": 0
+}
