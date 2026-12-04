@@ -10,9 +10,9 @@ const near=(actual:number|null|undefined,expected:number)=>{
 };
 const observed=(session:string,open:string|null,close:string):LaunchOutcomeBenchmarkPoint=>({
   session,open,close,observedAt:at(session,'07:00:00'),availableAt:at(session,'08:00:00'),revision});
-function setup(){
+function setup(sessionCount=20){
   const origin='2026-10-05',signals:LaunchOutcomeInput['sessions']=[];
-  for(let i=1;signals.length<20;i++){
+  for(let i=1;signals.length<sessionCount;i++){
     const t=new Date(Date.parse(origin+'T00:00:00Z')+i*86_400_000);
     if([0,6].includes(t.getUTCDay()))continue;
     const session=t.toISOString().slice(0,10);
@@ -78,4 +78,43 @@ test('benchmark cannot change venues or use late facts, duplicate days or missin
   Object.assign(input,structuredClone(original));
   input.benchmark!.points.push({...input.benchmark!.points.at(-1)!});
   assert.throws(()=>evaluateLaunchOutcome(input),/market_clock_scope/);
+});
+
+test('the research barrier uses inclusive boundaries in the first 20 sessions',()=>{
+  const {input}=setup(21);
+  delete input.benchmark;
+  for(const bar of input.bars)Object.assign(bar,{high:'119.99',low:'86',close:'100'});
+  input.bars[20].high='120';
+  assert.equal(evaluateLaunchOutcome(input).research.barrier20.state,'not_hit');
+
+  input.bars[19].high='120';
+  const atBoundary=evaluateLaunchOutcome(input);
+  assert.equal(atBoundary.research.barrier20.state,'up_first');
+  assert.equal(atBoundary.research.barrier20.position,20);
+  assert.equal(atBoundary.execution.grossBarrier20?.state,'up_first');
+  assert.equal(atBoundary.execution.netBarrier20?.state,'not_hit');
+
+  input.bars[19].low='85';
+  assert.equal(evaluateLaunchOutcome(input).research.barrier20.state,'order_unknown');
+  input.bars[0].low='85';
+  const earlierLoss=evaluateLaunchOutcome(input).research.barrier20;
+  assert.equal(earlierLoss.state,'down_first');
+  assert.equal(earlierLoss.position,1);
+});
+
+test('20, 60 and 120 selected sessions mature independently and preserve price gaps',()=>{
+  const {input}=setup(120);
+  delete input.benchmark;
+  const complete=evaluateLaunchOutcome(input);
+  assert.deepEqual(complete.research.horizons.map(({horizon,state,terminalSession})=>[horizon,state,terminalSession]),[
+    [20,'ready',input.sessions[19].session],
+    [60,'ready',input.sessions[59].session],
+    [120,'ready',input.sessions[119].session],
+  ]);
+  assert.deepEqual(evaluateLaunchOutcome(structuredClone(input)),complete);
+
+  const incomplete={...input,asOf:input.bars[59].availableAt,sessions:input.sessions.slice(0,60),bars:input.bars.slice(0,60)};
+  assert.deepEqual(evaluateLaunchOutcome(incomplete).execution.horizons.map(({state})=>state),['ready','ready','pending']);
+  incomplete.bars.splice(20,1);
+  assert.deepEqual(evaluateLaunchOutcome(incomplete).research.horizons.map(({state})=>state),['ready','price_data_gap','price_data_gap']);
 });

@@ -8,7 +8,8 @@ const headers={'x-test-control':'launch-ui-test-only'};
 async function openRankedDetail(page:Page){
   await page.goto('/');
   await page.getByTestId('launch-home').getByRole('link',{name:'5274',exact:true}).click();
-  await expect(page.getByTestId('launch-ranking-binding')).toBeVisible();
+  // The first visit may compile the stock detail route on a local dev server.
+  await expect(page.getByTestId('launch-ranking-binding')).toBeVisible({timeout:15_000});
   return page.getByRole('region',{name:'上榜後成效'});
 }
 

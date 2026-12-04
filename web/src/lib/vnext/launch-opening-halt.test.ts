@@ -99,9 +99,11 @@ test('a real TPEx resumption at 08:00 is not a halt at the 09:00 open',()=>{
   const resumed={...tpexInput,signal:{...tpexInput.signal,symbol:'8426',session:'2026-11-12',cutoff:'2026-11-12T13:30:00Z'},
     sessions:[{...next}]};
   assert.equal(deriveLaunchSuspendedOpening(resumed,tpexCapture()),null);
-  const haltedDay={...resumed,sessions:[{...next,session:'2026-11-12',openAt:'2026-11-12T01:00:00Z',closeAt:'2026-11-12T05:30:00Z',
+  const haltedDay={...resumed,signal:{...resumed.signal,session:'2026-11-11',cutoff:'2026-11-11T13:30:00Z'},
+    sessions:[{...next,session:'2026-11-12',openAt:'2026-11-12T01:00:00Z',closeAt:'2026-11-12T05:30:00Z',
     knownAt:'2026-11-12T07:00:00Z'}]};
-  assert.equal(deriveLaunchSuspendedOpening(haltedDay,tpexCapture())?.reason,'suspended');
+  const opening=deriveLaunchSuspendedOpening(haltedDay,tpexCapture());
+  assert.equal(evaluateLaunchOutcome({...haltedDay,opening}).execution.reason,'suspended');
 });
 
 test('the December capture cannot be replayed into the original close cutoff',()=>{
@@ -109,8 +111,16 @@ test('the December capture cannot be replayed into the original close cutoff',()
   for(const asOf of ['2026-11-30T13:30:00Z','2026-12-01T05:30:00Z','2026-12-04T12:30:39Z']){
     assert.equal(deriveLaunchSuspendedOpening({...tpexInput,asOf},capture),null);
   }
-  assert.equal(deriveLaunchSuspendedOpening({...tpexInput,asOf:'2026-12-04T12:30:40Z'},capture)?.reason,'suspended');
+  const opening=deriveLaunchSuspendedOpening({...tpexInput,asOf:capture.recordedAt},capture);
+  assert.equal(opening?.reason,'suspended');
+  assert.equal(opening.knownAt,capture.recordedAt);
   const atCutoff={...tpexInput,asOf:'2026-11-30T13:30:00Z',sessions:[{...tpexNext,knownAt:'2026-11-30T10:00:00Z',status:'scheduled' as const}]};
-  assert.notEqual(evaluateLaunchOutcome({...atCutoff,opening:deriveLaunchSuspendedOpening(atCutoff,capture)}).execution.status,'unfillable');
+  const beforeOpening=evaluateLaunchOutcome({...atCutoff,opening:deriveLaunchSuspendedOpening(atCutoff,capture)});
+  assert.equal(beforeOpening.execution.status,'pending');
+  assert.equal(beforeOpening.execution.openingRevision,null);
+  const afterClose={...tpexInput,asOf:tpexNext.knownAt};
+  const beforeCapture=evaluateLaunchOutcome({...afterClose,opening:deriveLaunchSuspendedOpening(afterClose,capture)});
+  assert.equal(beforeCapture.execution.status,'opening_evidence_gap');
+  assert.equal(beforeCapture.execution.openingRevision,null);
   assert.equal(deriveLaunchSuspendedOpening(tpexInput,{...capture,market:'TWSE'}),null);
 });
