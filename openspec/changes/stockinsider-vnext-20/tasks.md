@@ -79,6 +79,7 @@ Evidence: docs/operations/2026-11-14/launch-radar/SELECTED-READ-OWNER.md and sel
 - [x] T01 accessible checkout/protection9bca1e3, local preservation ref and existing-WIP hash manifest; old unavailable checkout untouched, recovery not claimed.
 - [x] T01 fixed MattPocock5863806 four skills plus license/blob/SHA; same-name installed skills preserved.
 - [x] Record approved requirement delta before T06 changes, separate legacy scoring/qualification/tests from launch policy.
+- [x] T01 Mac isolated worktree at 41f2415: npm ci, types, lint(0 errors), build and 1707/1709 unit cases (1 skipped; 1 pre-existing non-CI `monitoring-recovery` import-resolution failure) plus desktop/mobile demo-mode browser smoke; fixed stale test-stub drift in launch-index-backfill.test.ts. Local macOS evidence only (receipt: docs/operations/2026-11-18/vnext/t01-mac-isolated-worktree-environment.json).
 - [ ] T01 actual authenticated model/effort attestation and old WIP/archive recovery remain unverified; selected Sol High executor is not runtime attestation.
 - [x] T06 bounded provider-independent historical-price→pattern observations/explicit gaps→18 fixture tests; source e9ec4d5,406/406 retained+affected regressions/types/lint/build PASS and independent bounded engineering review. No provider/UI/publication authority.
 - [ ] T06 actual official source/flow/action/calendar producer and UI integration, new scoring/publishing/T08, two real sessions remain incomplete.

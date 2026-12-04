@@ -1,0 +1,38 @@
+{
+  "schema": "stockinsider-t01-mac-worktree-environment-v1",
+  "ticket": "stockinsider#386 (T01 preservation, environment and spec)",
+  "baseCommit": "41f2415f664b01b845870fc27e52de806de3e986",
+  "scope": "Mac isolated-worktree environment verification only. Local evidence on macOS arm64; not Linux CI, not protected review, not Contabo, not launch acceptance.",
+  "host": {
+    "os": "macOS 27.2.1 arm64",
+    "node": "22.23.3 (repo .nvmrc pins 22.14.0; CI pin not reproduced locally)",
+    "npm": "10.9.9",
+    "worktreeVolume": "external 1TB volume; no >100MB artifact left on the internal disk"
+  },
+  "checks": {
+    "npmCi": "pass (428 packages, official authority bridge verified: 5 canonical modules)",
+    "typecheck": "pass (tsc --noEmit)",
+    "lint": "pass, 0 errors, 37 pre-existing warnings",
+    "build": "pass (next build, exit 0)",
+    "unitTests": {
+      "command": "node --experimental-strip-types --test <all 209 web/src/**/*.test.ts>",
+      "before": "1709 tests, 1705 pass, 3 fail, 1 skipped",
+      "after": "1709 tests, 1707 pass, 1 fail, 1 skipped"
+    },
+    "browser": "DATA_MODE=demo next dev on a free port; Playwright desktop 1280 and mobile 390. /, /stock/2330, /private-research, /sources, fixture routes returned 200 with no page errors and no 4xx/5xx. Only dev HMR WebSocket console noise. Without data-plane configuration pages show truthful fail-closed waiting states (資料載入中 / 正在確認登入狀態…, stock page refuses legacy fallback). This is not real-data UI acceptance."
+  },
+  "fixed": {
+    "file": "web/src/lib/vnext/launch-index-backfill.test.ts",
+    "cause": "Test-only module stub list lagged behind launch-source-store.ts imports (launch-tpex-daily-status.ts, launch-disposition-status.ts); two tests failed with an unstubbed-require assertion. Added the two stubs. No production code changed."
+  },
+  "knownPreexistingFailure": {
+    "file": "web/src/lib/monitoring-recovery.test.ts",
+    "cause": "ERR_MODULE_NOT_FOUND: domain.ts imports './stock-symbol' without extension, which Node strip-types cannot resolve (bundler-only resolution). Not listed in any CI workflow. Left unchanged, out of T01 scope."
+  },
+  "notVerified": [
+    "Actual authenticated model/effort attestation (the executor selection is not runtime attestation)",
+    "Old VM unpushed WIP / archive recovery",
+    "Linux CI pin Node 22.14.0, protected review, Contabo, real producers, owner login, source sessions, release gates"
+  ],
+  "secrets": "No .env loaded or printed; no paid API called."
+}

@@ -49,7 +49,7 @@ async function prepareFixture(mode='enabled'){
  const source=await readFile(new URL('./launch-source-store.ts',import.meta.url),'utf8'),events:string[]=[],calls:unknown[]=[];
  const stubs:Record<string,unknown>={
   'node:crypto':{},'./auth.ts':{},'./launch-official-replay.ts':{},'./launch-native-volume.ts':{},'./launch-institutional-volume.ts':{},
-  './launch-market-foreign-flow.ts':{},'./launch-breadth-replay.ts':{},'./evidence-clock.ts':{},'./policy.ts':{vnextEnabled:()=>true},'./launch-index-backfill.ts':{parseLaunchIndexBackfillPlan},
+  './launch-market-foreign-flow.ts':{},'./launch-breadth-replay.ts':{},'./evidence-clock.ts':{},'./policy.ts':{vnextEnabled:()=>true},'./launch-index-backfill.ts':{parseLaunchIndexBackfillPlan},'./launch-tpex-daily-status.ts':{TPEX_DAILY_STATUS_SOURCE:{url:'https://example.invalid/tpex-status',maxBytes:1}},'./launch-disposition-status.ts':{launchDispositionSource:()=>({})},
   '../taiwan-data-runtime.ts':{requireActiveVpsWriter:async()=>{events.push('writer');return {ok:true,supabase:{rpc:async(name:string,body:unknown)=>{
    events.push('rpc');calls.push({name,body});return {data:mode==='invalid'?{...plan(),jobs:201}:plan(),error:mode==='missing'?{code:'uninstalled'}:null};}}};}},
   '../data-plane-runtime.ts':{stockInsiderDataPlaneMode:()=> 'contabo'},
