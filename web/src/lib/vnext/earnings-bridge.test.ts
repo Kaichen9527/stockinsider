@@ -96,3 +96,59 @@ test('reported quarterly reconciliation retains basis and refuses model inputs o
   assert.throws(()=>calculateEarningsBridge(input),/operand_invalid:netNonoperatingIncome/u);
   assert.throws(()=>calculateEarningsBridge({...input,periodKind:'next_four_quarters',periodStart:'2025-10-01'}),/reported_scope_invalid/u);
 });
+
+test('TWSE 4571 Q3 filing reconciles both reported EPS bases with their own denominators', (t) => {
+  // 202603_4571_AI1.pdf, p. 5 and Note 18 on p. 25. Amounts and shares
+  // are reported in thousands. Note 18 uses the full parent income for both bases.
+  const quarter = { symbol: '4571', periodStart: '2026-07-01', periodEnd: '2026-09-30' };
+  const knownAt = '2026-11-25T14:58:44.556Z';
+  const filing = 'https://doc.twse.com.tw/server-java/t57sb01?co_id=4571&colorchg=1&mtype=A&step=1&year=115';
+  const sourceSha256 = 'df6891df416bf71e9c1cb0cd1797e75df8343b5ab4c263ef70f12511b131237f';
+  const reported = (
+    thousands: number, page: number, unit: EarningsBridgeOperand['unit'] = 'TWD',
+    shareBasis?: EarningsBridgeOperand['shareBasis'],
+  ): EarningsBridgeOperand => ({
+    ...quarter, value: thousands * 1_000, basis: 'reported', unit, shareBasis,
+    knownAt, sourceRef: `${filing}#page=${page}`, sourceSha256,
+  });
+  for (const [shareBasis, shares, exact, published] of [
+    ['basic', 52_198, '2.979367', '2.98'],
+    ['diluted', 52_336, '2.971511', '2.97'],
+  ] as const) {
+    const denominator = reported(shares, 25, 'shares', shareBasis);
+    const input: EarningsBridgeInput = {
+      ...quarter, classification: 'reported_reconciliation', periodKind: 'fiscal_quarter',
+      shareBasis, cutoff: knownAt,
+      operands: {
+        operatingIncome: reported(185_757, 5),
+        netNonoperatingIncome: reported(3_771, 5),
+        incomeTaxExpense: reported(34_011, 5),
+        noncontrollingIncome: reported(0, 25),
+        ordinaryNumeratorAdjustment: reported(0, 25, 'TWD', shareBasis),
+        weightedAverageShares: denominator,
+      },
+    };
+    const result = calculateEarningsBridge(input);
+    assert.deepEqual(result.eps, {
+      numeratorTwd: '155517000', denominatorShares: String(shares * 1_000),
+      amount: exact, roundedToCents: published,
+    });
+    assert.deepEqual(result.missing, []);
+    assert.equal(result.valuation, null);
+    assert.equal(result.valuationGap, 'reported_period_only');
+    t.diagnostic(`${shareBasis}: 155517000 / ${shares * 1_000} = ${exact} → ${published}`);
+
+    const withDenominator = (replacement: EarningsBridgeOperand) =>
+      calculateEarningsBridge({ ...input, operands: { ...input.operands, weightedAverageShares: replacement } });
+    const otherBasis = shareBasis === 'basic' ? 'diluted' : 'basic';
+    const otherShares = shareBasis === 'basic' ? 52_336 : 52_198;
+    assert.throws(() => withDenominator(reported(otherShares, 25, 'shares', otherBasis)),
+      /operand_invalid:weightedAverageShares/u);
+    const cumulativeShares = shareBasis === 'basic' ? 52_041 : 52_222;
+    assert.throws(() => withDenominator({
+      ...reported(cumulativeShares, 25, 'shares', shareBasis), periodStart: '2026-01-01',
+    }), /operand_invalid:weightedAverageShares/u);
+    assert.throws(() => calculateEarningsBridge({ ...input, cutoff: '2026-11-25T14:58:44.555999Z' }),
+      /operand_invalid:operatingIncome/u);
+  }
+});
