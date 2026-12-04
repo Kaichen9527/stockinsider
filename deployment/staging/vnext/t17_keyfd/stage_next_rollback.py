@@ -39,6 +39,35 @@ def _wait_fixed_broker_sockets():
     raise StagingAdmissionRejected('fixed_t18_broker_startup_timeout')
 
 
+def _release_receipt_fields(exercise, detail_http):
+    """Select envelope fields after validating the closed exercise projection."""
+    status = exercise['status']
+    if status == 'FIXED_MIXED_RELEASE_ROLLBACK_VERIFIED':
+        return {
+            'status': 'DB_VERIFIED_FIXED_T18_EXERCISED',
+            'fixedManifestBindings': exercise['releaseBindings'],
+            'stockDetailAcceptance': 'FIXED_LAUNCH_B_RANKING_AND_REVISION_BOUND',
+            'freshnessActionAcceptance': 'GAP_FIXED_UI_HAS_NO_AGE_FENCE',
+            'newRadarReleaseAcceptance': 'FIXED_LAUNCH_B_BOUND_RANKING_AND_DETAIL_ROLLBACK_TO_DAILY_A',
+        }
+    launch_observation = status == 'LAUNCH_CLONE_READPOINT_ONLY'
+    launch_verified = status == 'FIXED_LAUNCH_RELEASE_ROLLBACK_VERIFIED'
+    pins = LAUNCH_RELEASE_PINS if launch_observation or launch_verified else RELEASE_PINS
+    gap = launch_observation or status == 'GAP_GENUINE_SNAPSHOT_OR_SCHEMA'
+    stock_detail = 'NOT_RUN_DETAIL_PROFILE_GAP'
+    if launch_verified:
+        stock_detail = 'FIXED_LAUNCH_RANKING_AND_REVISION_BOUND'
+    elif detail_http['status'] == 'HISTORICAL_DETAIL_HTTP_VERIFIED':
+        stock_detail = 'HISTORICAL_CONTENT_DATE_IDENTITY_ONLY'
+    return {
+        'status': 'DB_VERIFIED_T18_GAP' if gap else 'DB_VERIFIED_FIXED_T18_EXERCISED',
+        'fixedManifestBindings': [{'sourceCommit': commit, 'manifestSha256': pin} for commit, pin in pins],
+        'stockDetailAcceptance': stock_detail,
+        'freshnessActionAcceptance': 'NOT_RUN' if launch_verified or launch_observation else 'GAP_FIXED_UI_HAS_NO_AGE_FENCE',
+        'newRadarReleaseAcceptance': 'FIXED_PAIR_BOUND_RANKING_AND_DETAIL_ROLLBACK' if launch_verified else 'NOT_RUN',
+    }
+
+
 def execute_staging_next_rollback(work_root):
     if str(work_root)!='/run/t18-db-work':
         raise StagingAdmissionRejected('fixed_t18_work_root_required')
@@ -54,22 +83,14 @@ def execute_staging_next_rollback(work_root):
         result['exercise']=exercise;result['threeUidBudget']=budget
         result['candidateDetailObservation']=detail
         result['candidateDetailHttp']=detail_http
-        launch_observation=exercise['status']=='LAUNCH_CLONE_READPOINT_ONLY'
-        launch_verified=exercise['status']=='FIXED_LAUNCH_RELEASE_ROLLBACK_VERIFIED'
-        pins=LAUNCH_RELEASE_PINS if launch_observation or launch_verified else RELEASE_PINS
-        status='DB_VERIFIED_T18_GAP' if launch_observation or exercise['status']=='GAP_GENUINE_SNAPSHOT_OR_SCHEMA' else 'DB_VERIFIED_FIXED_T18_EXERCISED'
-        return {'schema':'stockinsider-staging-next-rollback-v1','status':status,
+        return {'schema':'stockinsider-staging-next-rollback-v1',
             'observations':observations,**result,'manifestSchema':manifest['schema'],
             'authenticatedPlaintextBytes':manifest['plaintextBytes'],
             'authenticatedPlaintextSha256':manifest['plaintextSha256'],
             'ciphertextSha256':backup.ciphertextSha256,'immutableCustody':backup.kind,
-            'fixedManifestBindings':[{'sourceCommit':commit,'manifestSha256':pin} for commit,pin in pins],
+            **_release_receipt_fields(exercise, detail_http),
             'nodeSha256':NODE_SHA256,'postgrestSha256':POSTGREST_SHA256,
             'nativeHoldRetained':True,'providerRecovery':'NOT_RUN',
-            'stockDetailAcceptance':('FIXED_LAUNCH_RANKING_AND_REVISION_BOUND' if launch_verified else
-               'HISTORICAL_CONTENT_DATE_IDENTITY_ONLY' if detail_http['status']=='HISTORICAL_DETAIL_HTTP_VERIFIED' else 'NOT_RUN_DETAIL_PROFILE_GAP'),
-            'freshnessActionAcceptance':'NOT_RUN' if launch_verified or launch_observation else 'GAP_FIXED_UI_HAS_NO_AGE_FENCE',
-            'newRadarReleaseAcceptance':'FIXED_PAIR_BOUND_RANKING_AND_DETAIL_ROLLBACK' if launch_verified else 'NOT_RUN',
             'productionContinuity':'HOST_REQUIRED','fullReleaseAcceptance':False}
 
 

@@ -4,7 +4,7 @@ Only the engine invokes this with its scoped owned-clone dependencies after all
 T17 gates; separate-UID brokers and immutable assets are observed BEFORE PG is
 started. Fixture tests exercise mechanics, never provide runtime authority.
 """
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, nullcontext
 import base64
 import datetime
 import hashlib
@@ -24,7 +24,7 @@ from .t18_launch_detail_projections import (
     DETAIL_PROJECTION_KEYS as LAUNCH_DETAIL_PROJECTION_KEYS,
 )
 from .t18_release_assets import ReleaseAssetsRejected, fixed_release_probe_contracts
-from .fixed_read_proxy import start_fixed_read_proxy,SNAPSHOT_SELECT,STATE_SELECT,_BoundedResponse
+from .fixed_read_proxy import start_fixed_read_proxy,SNAPSHOT_SELECT,STATE_SELECT,_BoundedResponse,METRICS
 from .t18_readpoint_diagnostics import http_trace,http_subphase,http_completed
 
 LAUNCH_SCHEMA_SQL=br"""
@@ -500,7 +500,7 @@ def _port_closed(port):
         sock.settimeout(.5);return sock.connect_ex(('127.0.0.1',port))!=0
 
 
-def _execute_fixed_sequence(app,rest,releases,dates,*,probe_contracts=('daily','daily')):
+def _execute_fixed_sequence(app,rest,releases,dates,*,probe_contracts=('daily','daily'),proxy_at_start=nullcontext):
     """Private mechanics helper. Tests are not kernel/broker admission."""
     health_by_contract = {'daily': _health, 'launch': _launch_health}
     target_by_contract = {'daily': '/api/radar/daily', 'launch': LAUNCH_API}
@@ -508,9 +508,10 @@ def _execute_fixed_sequence(app,rest,releases,dates,*,probe_contracts=('daily','
     fault_target = target_by_contract[probe_contracts[1]]
 
     def start_bound(op, index):
-        response = app.request(op)
-        if not isinstance(response, dict) or response.get('sourceCommit') != releases[index]['sourceCommit']:
-            raise FixedRollbackRejected('broker_release_binding_rejected')
+        with proxy_at_start(index):
+            response = app.request(op)
+            if not isinstance(response, dict) or response.get('sourceCommit') != releases[index]['sourceCommit']:
+                raise FixedRollbackRejected('broker_release_binding_rejected')
 
     steps=[];deadline=time.monotonic()+180
     primary_error=None
@@ -547,6 +548,32 @@ def _execute_fixed_sequence(app,rest,releases,dates,*,probe_contracts=('daily','
             with http_subphase('sequence_final_stop'):app.request('STOP_NEXT')
         except Exception:
             if primary_error is None:raise
+
+
+def _exercise_mixed_sequence(app, rest, releases, dates, token, detail_scope):
+    """Give each stopped/restarted slot just its own proxy for the duration of its probe."""
+    proxies = []
+    detail_reads = negatives = None
+    with ExitStack() as active_proxy:
+        @contextmanager
+        def select_slot(index):
+            nonlocal detail_reads, negatives
+            # The previous app has acknowledged STOP_NEXT or FAULT_NEXT.
+            active_proxy.close()
+            launch = index == 1
+            proxy = start_fixed_read_proxy(token, allow_launch_reads=launch,
+                                          launch_detail_scope=detail_scope if launch else None)
+            proxies.append(active_proxy.enter_context(proxy))
+            yield
+            if launch and detail_reads is None:
+                negatives = _negative_http(token)
+                with http_subphase('launch_detail_proxy_reads'):
+                    detail_reads = _read_frozen_launch_detail_proxy(token, dates['launch'])
+
+        sequence = _execute_fixed_sequence(app, rest, releases, dates, probe_contracts=('daily', 'launch'),
+                                           proxy_at_start=select_slot)
+    metrics = {key: sum(proxy.metrics[key] for proxy in proxies) for key in METRICS}
+    return sequence, negatives, detail_reads, metrics
 
 
 def project_launch_migration_markers(value):
@@ -613,12 +640,28 @@ def run_fixed_same_clone(sql,activate_rest_socket,app,rest,assets):
         probe_contracts = fixed_release_probe_contracts(assets.releases)
     except ReleaseAssetsRejected:
         raise FixedRollbackRejected('exact_pinned_release_pair_required') from None
-    launch = probe_contracts == ('launch', 'launch')
+    mixed = probe_contracts == ('daily', 'launch')
+    if not mixed and probe_contracts not in (('daily', 'daily'), ('launch', 'launch')):
+        raise FixedRollbackRejected('unsupported_release_probe_contracts')
+    launch = 'launch' in probe_contracts
+    probe_dates = {}
+    if 'daily' in probe_contracts:
+        with readpoint_phase('radar_readpoint'):legacy_observation=assess_radar_reader(sql)
+        if (legacy_observation['status']!='OBSERVED_PUBLISHED_SNAPSHOT' or legacy_observation['homeValidSnapshots']<1
+            or legacy_observation['dailyValidSnapshots']<1 or legacy_observation['missingContentDates']):
+            if mixed:
+                raise FixedRollbackRejected('mixed_legacy_snapshot_required')
+            return {'status':'GAP_GENUINE_SNAPSHOT_OR_SCHEMA','readerObservation':legacy_observation,
+                'postgrestAcceptance':'NOT_RUN','nextRollback':'NOT_RUN','candidateDetailHttp':{'status':'GAP_DETAIL_SCOPE'}}
+        with readpoint_phase('snapshot_dates'):legacy_dates=_expected_dates(sql)
+        probe_dates['daily'] = legacy_dates['daily']
     if launch:
         with readpoint_phase('radar_readpoint'):
             observation=_observe_launch_readpoint(sql)
             detail_projections=_observe_launch_detail_projections(sql)
         if observation['status']!='FROZEN_RANK_ROWS_OBSERVED':
+            if mixed:
+                raise FixedRollbackRejected('mixed_frozen_ranking_required')
             gap={'status':'LAUNCH_CLONE_READPOINT_ONLY','launchReadpoint':observation,
                  'launchDetailProjections':detail_projections,
                  'postgrestAcceptance':'NOT_RUN','nextRollback':'NOT_RUN',
@@ -631,16 +674,12 @@ def run_fixed_same_clone(sql,activate_rest_socket,app,rest,assets):
                     core=rehearse_core_migration(sql,markers)
                     if core is not None:gap['coreMigrationRehearsal']=core
             return gap
-        with readpoint_phase('snapshot_dates'):dates=_expected_launch_binding(sql,observation)
-    else:
-        with readpoint_phase('radar_readpoint'):observation=assess_radar_reader(sql)
-        if (observation['status']!='OBSERVED_PUBLISHED_SNAPSHOT' or observation['homeValidSnapshots']<1
-            or observation['dailyValidSnapshots']<1 or observation['missingContentDates']):
-            return {'status':'GAP_GENUINE_SNAPSHOT_OR_SCHEMA','readerObservation':observation,
-                'postgrestAcceptance':'NOT_RUN','nextRollback':'NOT_RUN','candidateDetailHttp':{'status':'GAP_DETAIL_SCOPE'}}
-        with readpoint_phase('snapshot_dates'):dates=_expected_dates(sql)
+        with readpoint_phase('snapshot_dates'):launch_binding=_expected_launch_binding(sql,observation)
+        probe_dates['launch'] = launch_binding
     launch_details = launch and all(state == 'PINNED' for state in detail_projections.values())
-    detail_scope = (dates['rankingRunId'], frozenset(member['symbol'] for member in dates['members'])) if launch_details else None
+    if mixed and not launch_details:
+        raise FixedRollbackRejected('mixed_launch_detail_definitions_required')
+    detail_scope = (launch_binding['rankingRunId'], frozenset(member['symbol'] for member in launch_binding['members'])) if launch_details else None
     with readpoint_phase('snapshot_fingerprint'):before=_fingerprint(sql)
     with readpoint_phase('reader_role_install'):
         roles=install_fixed_reader_roles(sql,allow_launch_reads=launch,allow_launch_detail_reads=launch_details)
@@ -675,21 +714,25 @@ def run_fixed_same_clone(sql,activate_rest_socket,app,rest,assets):
                     encoded=base64.b64encode(secret).decode()
                     with readpoint_phase('rest_configure'):rest.request('CONFIGURE',stageJwt=token,hmacSecretB64=encoded)
                     with readpoint_phase('app_configure'):fresh_app.request('CONFIGURE',stageJwt=token,hmacSecretB64=encoded)
-                    with readpoint_phase('fixed_http_exercise'):
-                        with start_fixed_read_proxy(token,detail_read=detail_read,allow_launch_reads=launch,launch_detail_scope=detail_scope) as proxy:
+                    with readpoint_phase('fixed_http_exercise'), ExitStack() as proxy_stack:
+                        if mixed:
+                            sequence, negatives, launch_proxy_reads, metrics = _exercise_mixed_sequence(
+                                fresh_app, rest, assets.releases, probe_dates, token, detail_scope)
+                        else:
+                            proxy = proxy_stack.enter_context(start_fixed_read_proxy(
+                                token,detail_read=detail_read,allow_launch_reads=launch,launch_detail_scope=detail_scope))
                             negatives=_negative_http(token)
                             if launch_details:
                                 with http_subphase('launch_detail_proxy_reads'):
-                                    launch_proxy_reads = _read_frozen_launch_detail_proxy(token, dates)
-                            probe_dates = {'launch': dates} if launch else dates
+                                    launch_proxy_reads = _read_frozen_launch_detail_proxy(token, launch_binding)
                             sequence = _execute_fixed_sequence(fresh_app, rest, assets.releases, probe_dates,
                                                                probe_contracts=probe_contracts)
                             if detail_read is not None:
                                 from .t18_detail_http import exercise_detail_http
                                 detail_http=exercise_detail_http(fresh_app,assets.releases,detail_read)
                                 http_completed('detailHttpPassed')
-                            with readpoint_phase('final_token_check'):validate_stage_token(secret,token,minimum_remaining=0)
                             metrics=proxy.metrics
+                        with readpoint_phase('final_token_check'):validate_stage_token(secret,token,minimum_remaining=0)
                 except BaseException as error:
                     primary_error=error;raise
                 finally:
@@ -725,10 +768,12 @@ def run_fixed_same_clone(sql,activate_rest_socket,app,rest,assets):
     with readpoint_phase('snapshot_final_check'):
         after=_fingerprint(sql)
         if before!=after:raise FixedRollbackRejected('snapshot_rows_or_constraint_bits_changed')
-        if launch and _expected_launch_binding(sql,observation)!=dates:
+        if mixed and _expected_dates(sql)!=legacy_dates:
+            raise FixedRollbackRejected('mixed_legacy_snapshot_changed')
+        if launch and _expected_launch_binding(sql,observation)!=launch_binding:
             raise FixedRollbackRejected('launch_frozen_clone_binding_changed')
     if launch:
-        return {'candidateDetailHttp':detail_http,'status':'FIXED_LAUNCH_RELEASE_ROLLBACK_VERIFIED',
+        result = {'candidateDetailHttp':detail_http,'status':'FIXED_LAUNCH_RELEASE_ROLLBACK_VERIFIED',
             'launchReadpoint':observation,'launchDetailProjections':detail_projections,
             **({'launchDetailProxyReads':launch_proxy_reads} if launch_proxy_reads is not None else {}),
             'readerRoleChecks':roles,'negativeHttpChecks':negatives,
@@ -736,7 +781,13 @@ def run_fixed_same_clone(sql,activate_rest_socket,app,rest,assets):
             'postgrestAcceptance':'FIXED_LAUNCH_READER_ONLY','nextRollback':'FIXED_LAUNCH_PAIR_VERIFIED',
             'namespaceKernelCookiesMatched':True,'threeDistinctOsUidsObserved':True,
             'ownedListenersClosed':True,'hostUnitCleanup':'HOST_REQUIRED'}
-    return {'candidateDetailHttp':detail_http,'status':'FIXED_OLD_RELEASE_DAILY_ROLLBACK_VERIFIED','readerObservation':observation,
+        if mixed:
+            result.update(status='FIXED_MIXED_RELEASE_ROLLBACK_VERIFIED', nextRollback='FIXED_MIXED_PAIR_VERIFIED',
+                          postgrestAcceptance='FIXED_MIXED_READER_ONLY', readerObservation=legacy_observation,
+                          releaseBindings=[{key: slot[key] for key in ('sourceCommit', 'manifestSha256')}
+                                           for slot in assets.releases])
+        return result
+    return {'candidateDetailHttp':detail_http,'status':'FIXED_OLD_RELEASE_DAILY_ROLLBACK_VERIFIED','readerObservation':legacy_observation,
         'readerRoleChecks':roles,'negativeHttpChecks':negatives,'proxyMetrics':metrics,
         'rollback':sequence,'snapshotDataAndConstraintBitsUnchanged':True,
         'postgrestAcceptance':'FIXED_READER_ONLY','nextRollback':'FIXED_OLD_PAIR_VERIFIED',

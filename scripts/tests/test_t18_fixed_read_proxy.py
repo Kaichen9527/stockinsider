@@ -6,7 +6,7 @@ import socket
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs,urlencode,urlsplit
 from deployment.staging.vnext.t17_keyfd import fixed_read_proxy as m, t18_same_clone as exercise
 from deployment.staging.vnext.t17_keyfd.t18_launch_detail_projections import DETAIL_PROJECTIONS
@@ -219,6 +219,34 @@ class FixedReadProxyTests(unittest.TestCase):
             self.assertEqual(parse_qs(urlsplit(path).query), {'p_ranking_run_id': [RUN], 'p_symbol': ['6488']})
             self.assertEqual(auth, 'Bearer ' + TOKEN)
             self.assertIsNone(apikey)
+
+    def test_mixed_sequence_rebinds_loopback_for_each_release(self):
+        type(self).mode = 'projection_witness_empty'
+        binding = {'rankingRunId': RUN, 'cutoff': CUTOFF,
+                   'members': [{'symbol': '6488', 'revisionId': REVISION, 'inputHash': INPUT_HASH}]}
+        scope = (RUN, frozenset({'6488'}))
+        releases = [{'sourceCommit': 'a' * 40}, {'sourceCommit': 'b' * 40}]
+        app = Mock()
+        app.request.side_effect = lambda op: releases[int(op == 'START_B')]
+        seen = []
+        proxy_http = exercise._http
+        def http(port, *args, **kwargs):
+            return (503, {}, b'') if port == 3000 else proxy_http(port, *args, **kwargs)
+        def observe(release, dates, deadline, step):
+            headers = {'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json'}
+            payload = json.dumps({'p_ranking_run_id': RUN, 'p_symbol': '6488'})
+            status, _, _ = self.request('POST', '/rest/v1/rpc/' + DETAIL_PROJECTIONS[0][1], headers, payload)
+            seen.append((step, status))
+        with patch.object(exercise, '_http', side_effect=http), patch.object(exercise, '_health', side_effect=observe), \
+             patch.object(exercise, '_launch_health', side_effect=observe), \
+             patch.object(exercise, '_negative_http', return_value={'proxyDenied': 6, 'postgrestDenied': 2}):
+            _, _, reads, metrics = exercise._exercise_mixed_sequence(
+                app, None, releases, {'daily': {}, 'launch': binding}, TOKEN, scope)
+        self.assertEqual(seen, [('aba_first_a', 405), ('aba_b', 200), ('aba_return_a', 405),
+                                ('fault_b', 200), ('rollback_a', 405)])
+        self.assertEqual(reads['reviewedFalsifier'], 'NO_DATA')
+        self.assertEqual((metrics['allowedReads'], metrics['blockedRequests']), (7, 3))
+        self.assertTrue(exercise._port_closed(3302))
 
     def test_exercise_witness_rejects_wrong_binding_or_upstream_refusal(self):
         expected = {'rankingRunId': RUN, 'cutoff': CUTOFF,
