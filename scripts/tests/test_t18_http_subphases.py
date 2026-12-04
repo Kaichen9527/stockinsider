@@ -162,7 +162,8 @@ class HttpSubphaseTests(unittest.TestCase):
     self.assertFalse(flags['detailHttpPassed']);self.assertTrue(m._port_closed(3000))
    finally:broker.close()
  def test_acceptance_constants_and_sensitive_validators_unchanged(self):
-  blobs={proxy:'bafb3829de71c80ca658bcef6a083f940b39c580',m:'f355b632579b7c3058a90ba912739c3bc54496c8',detail:'af1bea3b7cdfea7a31accb65ab047a773bf91e60'}
+  # 01dadd860 includes the fact URL/source checks and withheld-link receipt.
+  blobs={proxy:'bafb3829de71c80ca658bcef6a083f940b39c580',m:'f355b632579b7c3058a90ba912739c3bc54496c8',detail:'886aca2dd7b3fab917f9a7b3005cbf58d4f7f9d8'}
   import inspect
   fixed_names={proxy:('_fixed_target',),m:('_validate_stale_daily','_fingerprint','_expected_dates','_static_asset'),detail:('_check_payload','project_detail_http')}
   for module,blob in blobs.items():
@@ -289,7 +290,18 @@ class HttpSubphasePgTests(unittest.TestCase):
    self.assertEqual(before,self.fixture.fingerprint());self.assertEqual(secret,bytes(32));self.assertTrue(m._port_closed(3302));self.assertNotIn(CANARY,json.dumps(diag))
  def test_actual_pg_detail_page_decode_has_fixed_leaf_and_primary_survives_stop(self):
   read,_=adapter.prepare_detail_read(self.sql);row=read.rows;drow=row['detail'];fact=row['facts'][0]
-  payload={'ok':True,'detail':{'revisionId':drow['id'],'symbol':row['stock']['symbol'],'chineseName':row['stock']['name'],'sessionDate':drow['session_date'],'lifecycleStage':drow['lifecycle_stage'],'detailKind':drow['detail_kind'],'title':drow['title'],'summary':drow['summary'],'valuation':drow['valuation'],'technical':drow['technical'],'narrativeKind':'deterministic_fact','scores':drow['provenance']['revision_context']['scores'],'asOf':drow['as_of'],'availableAt':drow['available_at'],'claims':[],'sections':drow['sections'],'facts':[{'factKey':fact['fact_key'],'periodEnd':fact['period_end'],'value':fact['value'],'unit':fact['unit'],'availableAt':fact['available_at']}]}}
+  payload={'ok':True,'detail':{
+   'revisionId':drow['id'],'symbol':row['stock']['symbol'],'chineseName':row['stock']['name'],
+   'sessionDate':drow['session_date'],'lifecycleStage':drow['lifecycle_stage'],'detailKind':drow['detail_kind'],
+   'title':drow['title'],'summary':drow['summary'],'valuation':drow['valuation'],'technical':drow['technical'],
+   'narrativeKind':'deterministic_fact','scores':drow['provenance']['revision_context']['scores'],
+   'asOf':drow['as_of'],'availableAt':drow['available_at'],'claims':[],'sections':drow['sections'],
+   'sources':[{'referenceNumber':1,'url':fact['source_url'],'label':fact['fact_key'],
+              'publishedAt':fact['available_at'],'locator':'quarterly_revenue:2026-06-30'}],
+   'sourceLinks':[],
+   'facts':[{'factKey':fact['fact_key'],'periodEnd':fact['period_end'],'value':fact['value'],
+             'unit':fact['unit'],'availableAt':fact['available_at'],'sourceUrl':fact['source_url']}],
+  }}
   class Broker:
    def request(self,op):
     if op=='STOP_NEXT':raise OSError(CANARY)
@@ -297,7 +309,7 @@ class HttpSubphasePgTests(unittest.TestCase):
   with patch.object(m,'_http',side_effect=lambda port,method,target:(200,{},b'\xff') if target.startswith('/stock/') else (200,{},json.dumps(payload).encode())):
    with self.assertRaises(d.ReadpointRejected) as caught:
     with d.http_trace():detail.exercise_detail_http(Broker(),RELEASES,read)
-  self.assertEqual(caught.exception.diagnostic['httpSubphase'],'detail_a_page');self.assertEqual(caught.exception.diagnostic['errorClass'],'parse_error');self.assertNotIn(CANARY,str(caught.exception)+json.dumps(caught.exception.diagnostic))
+  self.assertEqual(caught.exception.diagnostic['httpSubphase'],'detail_a_page_markup');self.assertEqual(caught.exception.diagnostic['errorClass'],'parse_error');self.assertNotIn(CANARY,str(caught.exception)+json.dumps(caught.exception.diagnostic))
 
 
 if __name__=='__main__':unittest.main()

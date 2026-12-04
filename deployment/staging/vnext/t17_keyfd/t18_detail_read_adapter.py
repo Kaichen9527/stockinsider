@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 import re
-from urllib.parse import parse_qsl,urlsplit
+from urllib.parse import clear_cache,parse_qsl,urlsplit
 from .candidate_detail_observation import OBSERVATION_SQL,project_candidate_detail_observation
 
 MAX_BYTES=512*1024
@@ -165,7 +165,7 @@ def _raw_fact_url_policy(rows):
  except (ValueError,TypeError,KeyError,AttributeError):return 'NOT_OBSERVED'
  finally:
   # urllib's parser cache must not retain additional diagnostic-only URLs.
-  urlsplit.cache_clear()
+  clear_cache()
 
 
 def _json_gap(error,raw_fact_url_policy='NOT_OBSERVED'):
