@@ -63,6 +63,24 @@ function fixture(newMode=true,options:{ready?:boolean;admissionError?:boolean;fa
   return {load,calls,payload,stages,context,request(body:unknown,bearer=token,extra:Record<string,string>={}){return new Request('http://localhost/api/internal/vnext-research',{method:'POST',headers:{authorization:`Bearer ${bearer}`,...extra},body:JSON.stringify(body)});}};
 }
 type Http=(request:Request,entrypoint:string)=>Promise<Response|null>;
+test('legacy demo snapshot reads skip the persisted data plane even when snapshots are enabled', async () => {
+  const f = fixture(false);
+  f.context.process.env.RADAR_PUBLIC_SNAPSHOTS_ENABLED = 'enabled';
+  const snapshots = f.load('lib/radar-public-snapshot.ts') as {
+    radarPublicSnapshotsEnabled: () => boolean;
+    loadLatestRadarPublicSnapshot: (window: 'home' | 'daily') => Promise<unknown>;
+  };
+  f.context.process.env.DATA_MODE = 'demo';
+  assert.equal(snapshots.radarPublicSnapshotsEnabled(), false);
+  for (const window of ['home', 'daily'] as const) {
+    assert.equal(await snapshots.loadLatestRadarPublicSnapshot(window), null);
+  }
+  assert.deepEqual(f.calls, []);
+
+  f.context.process.env.DATA_MODE = 'live';
+  assert.equal(snapshots.radarPublicSnapshotsEnabled(), true);
+});
+
 test('actual HTTP manual/retry/overlap dispatches only launch writer/newpolicy; exactauth and closedfields retain zero legacywork',async()=>{
   const f=fixture(),http=f.load('lib/vnext/http.ts').vnextRoute as Http,body={action:'ranking-publish',rankingRunId:run,expectedPreviousRankingRunId:null};
   for(let i=0;i<2;i++){const response=await http(f.request(body),'vnext-research');assert.equal(response!.status,200);assert.equal((await response!.json()).policyVersion,policy);}
