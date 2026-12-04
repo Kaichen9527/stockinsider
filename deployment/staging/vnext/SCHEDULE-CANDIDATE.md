@@ -2,12 +2,12 @@
 
 These are source artifacts for review, not installed or executable schedules.
 The [frozen catalog](schedule-candidate.mjs) declares immutable ranking
-publication from the qualified active pool at 20:30 and one frozen shared
+publication from the qualified active pool at 21:30 and one frozen shared
 market snapshot at 08:15, Asia/Taipei. It does not start a research cycle.
 
 | Intent | Timer source | Service source |
 | --- | --- | --- |
-| 20:30 ranking publication | [ranking timer](stockinsider-vnext-oct22-staging-rank-publish.timer) | [ranking service](stockinsider-vnext-oct22-staging-rank-publish.service) |
+| 21:30 ranking publication | [ranking timer](stockinsider-vnext-oct22-staging-rank-publish.timer) | [ranking service](stockinsider-vnext-oct22-staging-rank-publish.service) |
 | 08:15 shared market | [market timer](stockinsider-vnext-oct22-staging-shared-market.timer) | [market service](stockinsider-vnext-oct22-staging-shared-market.service) |
 
 Every unit has `ConditionPathExists=!/`, which is false on Linux. Both services
@@ -36,10 +36,22 @@ repository retains a daily 21:00 legacy timer with persistent catchup and an
 installer enable path, plus source/data timers. Source definitions cannot prove
 which remote timers, services, user/root cron or hosted schedulers are active.
 A current trusted pinned-host inventory and reviewed reconciliation are required
-before any cutover. The source's 20:40 final-reconcile work also means a 20:30
-clock cannot prove complete ranking inputs; missing/late inputs retain the prior
-immutable snapshot, its original date and gaps.
+before any cutover. The 21:30 slot is the sole publication clock; the 20:15
+final freeze and 20:40 final reconcile must be observed complete at the original
+cutoff, and missing/late inputs retain the prior immutable snapshot, its original
+date and gaps.
 
 Offline source-contract tests and `systemd-analyze verify` check syntax and
 declared boundaries only. They establish no live calendar admission, scheduler
 inventory, staging acceptance or release authority.
+
+## Version note
+
+The ranking candidate moved from 20:30 (`rank_publish_2030`, policy
+`taipei-fixed-cutoff-five-minute-v1`) to the approved 21:30 slot
+(`rank_publish_2130`, `taipei-fixed-cutoff-five-minute-v2`). Intent identities
+are bound to the policy and job id, so the retired 20:30 identity cannot be
+reused. The earlier 20:30 audit snapshots under `docs/operations/2026-11-08/`
+are preserved unchanged. This remains an inert source candidate: it installs no
+timer and does not replace the legacy 19:00/21:00 publication paths. That
+replacement still needs the pinned-host inventory above.

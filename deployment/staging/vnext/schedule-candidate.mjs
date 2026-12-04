@@ -10,7 +10,7 @@ function freeze(value) {
 }
 
 export const SCHEDULE_CANDIDATE = freeze({
-  schemaVersion: 'stockinsider-staging-schedule-candidate-v1',
+  schemaVersion: 'stockinsider-staging-schedule-candidate-v2',
   scope: 'staging-source-only',
   namespaceIntent: 'stockinsider-vnext-oct22-staging',
   enabled: false,
@@ -18,7 +18,7 @@ export const SCHEDULE_CANDIDATE = freeze({
   installation: 'NOT_IMPLEMENTED',
   timezone: 'Asia/Taipei',
   jobs: [
-    { id: 'rank_publish_2030', wallClock: '20:30:00', purpose: 'immutable_ranking_publication_from_qualified_active_pool', sourceReference: 'web/src/lib/vnext/ranking-command.ts#publishCycleRanking', admission: 'official_completed_tw_session_and_postclose_required', sourceCutoff: 'original_scheduled_slot' },
+    { id: 'rank_publish_2130', wallClock: '21:30:00', purpose: 'immutable_ranking_publication_from_qualified_active_pool', sourceReference: 'web/src/lib/vnext/ranking-command.ts#publishCycleRanking', admission: 'official_completed_tw_session_and_postclose_required', sourceCutoff: 'original_scheduled_slot' },
     { id: 'shared_market_0815', wallClock: '08:15:00', purpose: 'one_frozen_shared_market_snapshot', sourceReference: 'web/src/lib/vnext/market-ai-worker.ts#runMarketInterpretation', admission: 'official_current_tw_session_and_latest_completed_session_pair_required', sourceCutoff: 'original_scheduled_slot' },
   ],
   delivery: {
@@ -52,7 +52,7 @@ export const SCHEDULE_CANDIDATE = freeze({
 export const SCHEDULE_REQUIREMENTS = freeze([
   { id: 'official_calendar', state: 'NOT_OBSERVED', requiredEvidence: 'Current authoritative TWSE and TPEX session/calendar rows, scheduled slot binding, completed/postclose status for ranking and explicit current/previous-session pair for 08:15; weekdays and cached completed-only rows are insufficient' },
   { id: 'durable_ledger_and_idempotency', state: 'NOT_OBSERVED', requiredEvidence: 'Existing durable admission, actually-started attempt budget, writer lease, once-only original intent and uncertain-response recovery bound to the isolated writer; ranking replay alone cannot make the preceding source/model/research cycle idempotent' },
-  { id: 'current_source_and_publication_bindings', state: 'NOT_OBSERVED', requiredEvidence: 'Current permitted source, frozen market, price, financial and independent publication/review bindings at original slot cutoff; a 20:30 clock does not prove completion of source work scheduled at 20:40' },
+  { id: 'current_source_and_publication_bindings', state: 'NOT_OBSERVED', requiredEvidence: 'Current permitted source, frozen market, price, financial and independent publication/review bindings at original slot cutoff; the 21:30 slot is the sole publication clock; 20:15 final-freeze and 20:40 reconcile preparation must be observed complete at the original cutoff or the prior snapshot is retained' },
   { id: 'isolated_runtime_and_all_writer_serialization', state: 'NOT_OBSERVED', requiredEvidence: 'Verified independent service/database/queue/storage/network/identity, one nonblocking shared lock for both jobs and every isolated writer, existing DB lease, reviewed deadline and current source revision; no production environment or credential reuse' },
   { id: 'single_production_timer_inventory', state: 'NOT_OBSERVED', requiredEvidence: 'Current trusted pinned-host observation of deployed release, enabled/active timers and services, root/user cron, other users and hosted schedulers; reconcile legacy daily 21:00 research-cycle, source/data timers and installer enable paths before any cutover. Repository declarations or plan booleans cannot establish the live single owner' },
   { id: 'reviewed_worker_execution_integration', state: 'NOT_OBSERVED', requiredEvidence: 'Separately reviewed authenticated isolated worker integration and execution approval; existing restricted read-only forced command grants capacity observation only' },

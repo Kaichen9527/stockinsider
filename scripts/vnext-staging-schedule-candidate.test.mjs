@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { SCHEDULE_CANDIDATE, SCHEDULE_REQUIREMENTS, inspectScheduleCandidate, executeScheduledCandidate } from '../deployment/staging/vnext/schedule-candidate.mjs';
 
-test('staging catalog fixes Taipei 20:30 ranking and 08:15 shared market, without enabling a schedule', () => {
-  assert.equal(SCHEDULE_CANDIDATE.schemaVersion, 'stockinsider-staging-schedule-candidate-v1');
+test('staging catalog fixes Taipei 21:30 ranking and 08:15 shared market, without enabling a schedule', () => {
+  assert.equal(SCHEDULE_CANDIDATE.schemaVersion, 'stockinsider-staging-schedule-candidate-v2');
   assert.equal(SCHEDULE_CANDIDATE.scope, 'staging-source-only');
   assert.equal(SCHEDULE_CANDIDATE.timezone, 'Asia/Taipei');
   assert.deepEqual(SCHEDULE_CANDIDATE.jobs.map(({ id, wallClock }) => ({ id, wallClock })), [
-    { id: 'rank_publish_2030', wallClock: '20:30:00' }, { id: 'shared_market_0815', wallClock: '08:15:00' },
+    { id: 'rank_publish_2130', wallClock: '21:30:00' }, { id: 'shared_market_0815', wallClock: '08:15:00' },
   ]);
   assert.equal(SCHEDULE_CANDIDATE.enabled, false);
   assert.equal(SCHEDULE_CANDIDATE.executable, false);
@@ -55,7 +55,7 @@ test('inspection and worker facade cannot be enabled by metadata, callbacks, or 
   let calls = 0;
   for (const extra of [ready, { adapter: () => { calls++; } }, { ...structuredClone(SCHEDULE_CANDIDATE), enabled: true }, undefined]) {
     assert.throws(() => inspectScheduleCandidate(extra), /schedule_candidate_overrides_forbidden/u);
-    await assert.rejects(executeScheduledCandidate('rank_publish_2030', extra), /schedule_candidate_overrides_forbidden/u);
+    await assert.rejects(executeScheduledCandidate('rank_publish_2130', extra), /schedule_candidate_overrides_forbidden/u);
   }
   assert.equal(calls, 0);
   for (const job of SCHEDULE_CANDIDATE.jobs) await assert.rejects(executeScheduledCandidate(job.id), error => error.code === 'STAGING_SCHEDULE_DISABLED' && error.exitCode === 78);
@@ -97,7 +97,7 @@ test('retained production source conflict is explicit; source files cannot prove
 });
 
 test('four inert unit candidates have hard-false root condition and no install or production dependencies', () => {
-  for (const [name, clock] of [['rank-publish', '20:30:00'], ['shared-market', '08:15:00']]) {
+  for (const [name, clock] of [['rank-publish', '21:30:00'], ['shared-market', '08:15:00']]) {
     const base = 'stockinsider-vnext-oct22-staging-' + name;
     for (const extension of ['timer', 'service']) {
       const source = fs.readFileSync(new URL('../deployment/staging/vnext/' + base + '.' + extension, import.meta.url), 'utf8');

@@ -6,12 +6,12 @@ import {SCHEDULE_FIXTURE_SCHEMA,type ScheduleCalendarRow} from './schedule-admis
 import {POLICY} from './policy.ts';
 const h=(n:number)=>n.toString(16).padStart(64,'0');
 function fixture(morning=false):ScheduleReplayFixture{
- const cutoff=morning?'2026-11-06T00:15:00Z':'2026-11-06T12:30:00Z';
+ const cutoff=morning?'2026-11-06T00:15:00Z':'2026-11-06T13:30:00Z';
  const rows=(session:string):ScheduleCalendarRow[]=>['TWSE','TPEX'].map(market=>({session_authority_id:'official_'+session+'_'+market,session_id:session,market:market as 'TWSE'|'TPEX',provider:market.toLowerCase() as 'twse'|'tpex',
   open_at:session+'T01:00:00Z',close_at:session+'T05:30:00Z',status:'completed',source_timestamp:session+'T00:00:00Z',collected_at:session+'T00:01:00Z',recorded_at:session+'T00:02:00Z',source_ref:'official/'+session+'/'+market}));
- return {schemaVersion:SCHEDULE_REPLAY_FIXTURE_SCHEMA,schedule:{schemaVersion:SCHEDULE_FIXTURE_SCHEMA,policyVersion:POLICY.version,jobId:morning?'shared_market_0815':'rank_publish_2030',session:'2026-11-06',now:cutoff,
+ return {schemaVersion:SCHEDULE_REPLAY_FIXTURE_SCHEMA,schedule:{schemaVersion:SCHEDULE_FIXTURE_SCHEMA,policyVersion:POLICY.version,jobId:morning?'shared_market_0815':'rank_publish_2130',session:'2026-11-06',now:cutoff,
   calendarRows:[...rows('2026-11-05'),...rows('2026-11-06')],source:{state:'complete',revisionId:'original_material_revision',session:morning?'2026-11-05':'2026-11-06',sourceAt:morning?'2026-11-05T05:30:00Z':'2026-11-06T05:30:00Z',availableAt:cutoff,rightsQualifiedAt:cutoff,qualificationAt:cutoff},
-  prior:null,inventory:{observedAt:cutoff,entries:[{id:'candidate',jobId:morning?'shared_market_0815':'rank_publish_2030',active:true}]},receipts:[]},
+  prior:null,inventory:{observedAt:cutoff,entries:[{id:'candidate',jobId:morning?'shared_market_0815':'rank_publish_2130',active:true}]},receipts:[]},
   material:{sourceHashes:[h(1),h(2)],events:[{contentHash:h(1),eventAt:'2026-11-05T00:00:00Z',publishedAt:'2026-11-05T00:01:00Z',availableAt:'2026-11-05T00:02:00Z'}],
    market:{baselineHash:h(3),originalInvocationRefHash:h(4),originalRequestHash:h(5)},ranking:morning?null:{originalRunRefHash:h(6),originalRequestHash:h(7)},
    queue:morning?[]:[{jobRefHash:h(8),session:'2026-11-05',admissionHash:h(9),preparedInputHash:h(10),attempt:0,retryOfRefHash:null}],
@@ -27,9 +27,9 @@ test('separate stable slot and material request identity with no whole-entry aut
 });
 test('reordered references, equivalent explicit offsets and acquisition-only observations do not change material identity',()=>{
  const p=fixture(),first=bind(p);p.schedule.calendarRows.reverse();p.material.sourceHashes.reverse();p.material.providers.reverse();
- p.material.events[0].eventAt='2026-11-05T08:00:00+08:00';p.material.events[0].availableAt='2026-11-06T12:29:59Z';p.schedule.now='2026-11-06T12:30:01Z';
+ p.material.events[0].eventAt='2026-11-05T08:00:00+08:00';p.material.events[0].availableAt='2026-11-06T13:29:59Z';p.schedule.now='2026-11-06T13:30:01Z';
  assert.equal(bind(p).materialRequestHash,first.materialRequestHash);assert.equal(bind(p).calendarRevisionHash,first.calendarRevisionHash);
- p.schedule.source.availableAt='2026-11-06T12:29:59Z';assert.equal(bind(p).materialRequestHash,first.materialRequestHash);
+ p.schedule.source.availableAt='2026-11-06T13:29:59Z';assert.equal(bind(p).materialRequestHash,first.materialRequestHash);
 });
 test('calendar revision, event/publication semantics and original stage requests remain bound',()=>{
  for(const change of [
@@ -43,7 +43,7 @@ test('calendar revision, event/publication semantics and original stage requests
  ]){const p=fixture(),first=completed(p);change(p);const result=bind(p);assert.equal(result.stableSlotId,first.stableSlotId);assert.equal(result.status,'fixture_identity_conflict');assert.equal(result.chargeAuthorized,false);}
 });
 test('completed fixture replay retains original result and expired TTL after new-intent120s expires',()=>{
- const p=fixture(),first=completed(p),original=structuredClone(p.observationFixtureOnly!.originalResult);p.schedule.now='2026-11-06T12:34:00Z';
+ const p=fixture(),first=completed(p),original=structuredClone(p.observationFixtureOnly!.originalResult);p.schedule.now='2026-11-06T13:34:00Z';
  const replay=bind(p);assert.equal(replay.status,'fixture_completed_replay');assert.equal(replay.materialRequestHash,first.materialRequestHash);assert.deepEqual(replay.originalResult,original);assert.equal(replay.retainedResultExpired,true);
  p.observationFixtureOnly=null;assert.equal(bind(p).status,'planner_refusal:qualification_stale_for_new_intent');
 });
@@ -58,8 +58,8 @@ test('source/inventory/calendar refusals precede completed observation and no mi
   (p:ScheduleReplayFixture)=>{p.schedule.source.state='incomplete';},
   (p:ScheduleReplayFixture)=>{p.schedule.inventory.entries.push({id:'duplicate',jobId:p.schedule.jobId,active:true});},
   (p:ScheduleReplayFixture)=>{p.schedule.calendarRows=[];},
-  (p:ScheduleReplayFixture)=>{p.schedule.source.availableAt='2026-11-06T12:30:00.000001Z';},
-  (p:ScheduleReplayFixture)=>{p.schedule.now='2026-11-06T12:35:00Z';},
+  (p:ScheduleReplayFixture)=>{p.schedule.source.availableAt='2026-11-06T13:30:00.000001Z';},
+  (p:ScheduleReplayFixture)=>{p.schedule.now='2026-11-06T13:35:00Z';},
  ]){const p=fixture();completed(p);change(p);assert.match(bind(p).status,/^planner_refusal:/);assert.equal(bind(p).originalResult,null);}
 });
 test('prior planner receipt domain cannot be supplied as a whole-entry binding token',()=>{
@@ -73,7 +73,7 @@ test('closed bounded lineage rejects missing/duplicate/cross-job refs, invalid r
   (p:ScheduleReplayFixture)=>{p.material.providers[0].jobRefHash=h(99);},
   (p:ScheduleReplayFixture)=>{p.material.queue[0].attempt=1;},
   (p:ScheduleReplayFixture)=>{p.material.providers.push(p.material.providers[0]);},
-  (p:ScheduleReplayFixture)=>{p.material.events[0].availableAt='2026-11-06T12:30:00.000001Z';},
+  (p:ScheduleReplayFixture)=>{p.material.events[0].availableAt='2026-11-06T13:30:00.000001Z';},
   (p:ScheduleReplayFixture)=>{p.material.events[0].publishedAt='2026-11-05T00:03:00Z';},
   (p:ScheduleReplayFixture)=>{p.material.sourceHashes=Array.from({length:201},()=>h(1));},
  ]){const p=fixture();change(p);assert.throws(()=>bind(p),/schedule_replay_fixture_invalid/);}
@@ -83,7 +83,7 @@ test('wrong slot or completion result conflicts; result chronology cannot manufa
  const p=fixture();completed(p);p.observationFixtureOnly!.stableSlotId=h(99);assert.equal(bind(p).status,'fixture_identity_conflict');
  for(const change of [
   (p:ScheduleReplayFixture)=>{p.observationFixtureOnly!.originalResult=null;},
-  (p:ScheduleReplayFixture)=>{p.observationFixtureOnly!.originalResult!.originalCutoff='2026-11-06T12:30:00.000001Z';},
+  (p:ScheduleReplayFixture)=>{p.observationFixtureOnly!.originalResult!.originalCutoff='2026-11-06T13:30:00.000001Z';},
   (p:ScheduleReplayFixture)=>{p.observationFixtureOnly!.originalResult!.sourceAt='2026-11-06T00:11:00Z';},
  ]){const p=fixture();completed(p);change(p);assert.throws(()=>bind(p),/schedule_replay_fixture_invalid/);}
 });

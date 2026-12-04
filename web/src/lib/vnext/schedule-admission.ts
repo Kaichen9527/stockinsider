@@ -4,8 +4,8 @@ import {POLICY} from './policy.ts';
 
 /** Source candidate policy, not a timer or an execution/charging authority. */
 export const SCHEDULE_FIXTURE_SCHEMA='vnext-schedule-admission-fixture-v1';
-export const SCHEDULE_CANDIDATE_POLICY='taipei-fixed-cutoff-five-minute-v1';
-export type ScheduleJob='rank_publish_2030'|'shared_market_0815';
+export const SCHEDULE_CANDIDATE_POLICY='taipei-fixed-cutoff-five-minute-v2';
+export type ScheduleJob='rank_publish_2130'|'shared_market_0815';
 export type ScheduleCalendarRow={session_authority_id:string;session_id:string;market:'TWSE'|'TPEX';open_at:string;close_at:string;
  status:'completed'|'cancelled';provider:'twse'|'tpex';source_timestamp:string;collected_at:string;source_ref:string;recorded_at:string};
 export type SchedulePrior={snapshotId:string;session:string;cutoff:string;sourceAt:string}|null;
@@ -21,7 +21,7 @@ const day=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d{2
 const instant=(value:string)=>evidenceInstant(value)!;
 const taipeiDay=(value:string)=>new Date(Number(instant(value)/BigInt(1000))+8*60*60*1000).toISOString().slice(0,10);
 const hash=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
-const jobs=['rank_publish_2030','shared_market_0815'] as const;
+const jobs=['rank_publish_2130','shared_market_0815'] as const;
 /** No adapter, actor, flag, credential or metadata can activate this facade. */
 export function scheduleAdmissionBoundary(...arguments_:unknown[]){
  if(arguments_.length)throw Error('vnext_schedule_runtime_overrides_forbidden');
@@ -37,7 +37,7 @@ export function scheduleAdmissionFixture(value:unknown){
   ||!exact(value.inventory,'observedAt entries')||!clock(value.inventory.observedAt)||!Array.isArray(value.inventory.entries)||value.inventory.entries.length>16
   ||!Array.isArray(value.receipts)||value.receipts.length>16)return fail();
  const packet=value as ScheduleFixture;
- const scheduledAt=packet.session+(packet.jobId==='rank_publish_2030'?'T20:30:00+08:00':'T08:15:00+08:00');
+ const scheduledAt=packet.session+(packet.jobId==='rank_publish_2130'?'T21:30:00+08:00':'T08:15:00+08:00');
  const cutoff=new Date(Number(instant(scheduledAt)/BigInt(1000))).toISOString(),end=instant(cutoff)+BigInt(300_000_000);
  if(packet.prior!==null&&(!exact(packet.prior,'snapshotId session cutoff sourceAt')||!text(packet.prior.snapshotId)||!day(packet.prior.session)||!clock(packet.prior.cutoff)||!clock(packet.prior.sourceAt)
   ||packet.prior.session>packet.session||instant(packet.prior.sourceAt)>instant(packet.prior.cutoff)||instant(packet.prior.cutoff)>instant(cutoff)))return fail();
@@ -84,7 +84,7 @@ export function scheduleAdmissionFixture(value:unknown){
  const requestHash=sha256Canonical({intentId,calendarRows:[...heads.values()].sort((a,b)=>(a.session_id+a.market).localeCompare(b.session_id+b.market)),source:packet.source,prior:packet.prior,
   inventory:{observedAt:packet.inventory.observedAt,entries:[...packet.inventory.entries].sort((a,b)=>a.id.localeCompare(b.id))}});
  const result=(status:string)=>({schemaVersion:SCHEDULE_FIXTURE_SCHEMA,schedulePolicy:SCHEDULE_CANDIDATE_POLICY,scope:'fixture_intent_only' as const,status,jobId:packet.jobId,session:packet.session,
-  operation:packet.jobId==='rank_publish_2030'?'publish_qualified_active_pool_ranking' as const:'update_shared_market_only' as const,
+  operation:packet.jobId==='rank_publish_2130'?'publish_qualified_active_pool_ranking' as const:'update_shared_market_only' as const,
   cutoff,windowEnd:new Date(Number(end/BigInt(1000))).toISOString(),intentId,requestHash,latestCompletedSession:latestCompleted,
   retainedPrior:packet.prior===null?null:{...packet.prior},executionAllowed:false as const,chargeAuthorized:false as const,sourceCauseVerified:false as const,activation:'disabled_not_connected' as const,
   gaps:['trusted_timer_and_inventory_not_connected','calendar_source_binding_not_connected','calendar_unrepresented_dates_not_proven','source_rights_qualification_not_verified','original_actual_proof_expiry_and_rights_not_bound','durable_whole_cycle_replay_not_proven','existing_writers_not_connected',
@@ -97,7 +97,7 @@ export function scheduleAdmissionFixture(value:unknown){
   ||active.filter(entry=>entry.jobId===packet.jobId).length!==1)return result('schedule_conflict_or_unknown');
  if(conflicts.size||today.some(row=>!row)||today[0]?.status!==today[1]?.status)return result('calendar_unknown_or_conflict');
  if(today[0]?.status==='cancelled')return result('official_holiday');
- if(packet.jobId==='rank_publish_2030'&&!completePair(today)||latestCompleted===null)return result('official_close_unavailable');
+ if(packet.jobId==='rank_publish_2130'&&!completePair(today)||latestCompleted===null)return result('official_close_unavailable');
  const source=packet.source;
  if(source.state!=='complete'||source.revisionId===null||source.session!==latestCompleted||['sourceAt','availableAt','rightsQualifiedAt','qualificationAt'].some(key=>{
   const at=source[key as 'sourceAt'];return at===null||instant(at)>instant(cutoff);
@@ -109,6 +109,6 @@ export function scheduleAdmissionFixture(value:unknown){
  if(receipt)return result(receipt.status==='completed'?'fixture_completed_replay':'fixture_inflight_or_uncertain');
  // New ranking intent only: this observation age never renews or substitutes
  // the original financial/price proof expiresAt/current-rights checks in SQL.
- if(packet.jobId==='rank_publish_2030'&&instant(packet.now)>=instant(source.qualificationAt!)+BigInt(120_000_000))return result('qualification_stale_for_new_intent');
+ if(packet.jobId==='rank_publish_2130'&&instant(packet.now)>=instant(source.qualificationAt!)+BigInt(120_000_000))return result('qualification_stale_for_new_intent');
  return result('fixture_intent_ready');
 }
