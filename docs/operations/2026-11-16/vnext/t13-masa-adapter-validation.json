@@ -1,0 +1,24 @@
+{
+  "task": "T13",
+  "issue": 398,
+  "artifact": "web/src/lib/vnext/masa-source.ts",
+  "test": "npm run test:masa-source",
+  "result": { "tests": 11, "pass": 11, "fail": 0, "typecheck": "tsc --strict clean on module and test" },
+  "implemented": [
+    "Strict identity: Threads @masaathome post URLs and CMoney note nid URLs with author 3571; query strings, other authors and App lists are refused",
+    "Original-clock freshness: 30-day window judged on the original publication clock; later edits never refresh it",
+    "Symbol identity only from an exact same-symbol official name; a bare four-digit chart label is not a stock code",
+    "Index/futures/spot sentences identify the issuer but forbid stock-level institutional or same-day research facts",
+    "Direction gating: only endorsement is a candidate; negative is watch-only; neutral is a mention",
+    "Same-author quote captions fold into an observed root; an unobserved root is rejected; identical bodies count once",
+    "Public projection carries link, original clock and hash-bound locator only; member bodies need an explicit rights attestation and appear only in the private projection with a bounded excerpt"
+  ],
+  "fixtures": "Invented NONPRODUCTION ids, bodies and issuer names. No real Masa body, screenshot or member content is stored.",
+  "limits": [
+    "Pure evaluator over a supplied observation: no automated Threads, CMoney, App, login or subscription acquisition is enabled",
+    "Not wired to a data-plane writer, SQL source scope or owner-page display; no live candidate has been produced from real Masa text",
+    "Member and App content remain unverified; the App candidate list has no authorised interface",
+    "Direction comes from a keyword classifier, not an author-attested stance"
+  ],
+  "taskComplete": false
+}
