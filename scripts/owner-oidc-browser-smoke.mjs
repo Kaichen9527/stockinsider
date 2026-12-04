@@ -227,7 +227,10 @@ installOwnerOidcRuntimeForTests(createOwnerOidcRuntime(
   await startPublicRanking();
   await startNext(34442, bootstrap); await startNext(34445);
   await front(34441, 34442, tls); await front(34444, 34445, tls);
-  const executablePath = ['/usr/bin/chromium', '/usr/bin/google-chrome'].find(path => fs.existsSync(path));
+  // Linux system browsers first, then an explicit override, then Playwright's own bundled Chromium (macOS/dev).
+  const bundled = chromium.executablePath();
+  const executablePath = [process.env.OWNER_OIDC_BROWSER_EXECUTABLE, '/usr/bin/chromium', '/usr/bin/google-chrome', bundled]
+    .find(path => path && fs.existsSync(path));
   assert.ok(executablePath, 'installed Chromium-engine browser required');
   browser = await chromium.launch({ executablePath, headless: true });
   for (const viewport of [{ name: 'desktop', width: 1440, height: 1000 }, { name: 'mobile', width: 390, height: 844 }]) {
