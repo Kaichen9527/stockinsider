@@ -89,6 +89,22 @@ test('breakout close is strict, volume1.4 inclusive, and current volume/high nev
   assert.equal(launchPatternFixture(input).breakout.matches, false);
 });
 
+test('a below-high, light-volume session keeps the observed ratio and is not a breakout even when other gates are unaffected', () => {
+  // Shape of the private 3704 retrospective (close under the prior25 high, volume 0.576x the prior50 mean).
+  // Invented fixture numbers; no real source authority is implied.
+  const input = fixture();
+  price(input, 239, 95, { volume: 57.6 });
+  const { breakout, gaps } = launchPatternFixture(input);
+  assert.equal(breakout.prior25High, 100);
+  assert.equal(breakout.prior50MeanVolume, 100);
+  assert.ok(Math.abs(breakout.volumeRatio! - 0.576) < 1e-12);
+  assert.equal(breakout.matches, false);
+  assert.ok(!gaps.includes('breakout_volume_ratio_unavailable'));
+  // A close above the prior high with the same light volume is still not a volume breakout.
+  price(input, 239, 101, { volume: 57.6 });
+  assert.equal(launchPatternFixture(input).breakout.matches, false);
+});
+
 test('volume contraction uses disjoint recent5 including current and preceding20 excluding recent5', () => {
   const input = fixture();
   for (const bar of input.history.bars.slice(-5)) bar.volume = 80;
