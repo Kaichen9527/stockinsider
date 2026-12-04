@@ -122,3 +122,48 @@ export function calculateEarningsBridge(input: EarningsBridgeInput) {
     valuation, valuationGap, missing, receipts,
   };
 }
+
+export type ReportedQuarterEpsReconciliationInput = Scope & {
+  cutoff: string;
+  /** Operands shared by both bases (operating income through noncontrolling income). */
+  shared: Partial<Record<'operatingIncome'|'netNonoperatingIncome'|'incomeTaxExpense'|'noncontrollingIncome', EarningsBridgeOperand | null>>;
+  basic: Partial<Record<'ordinaryNumeratorAdjustment'|'weightedAverageShares', EarningsBridgeOperand | null>>;
+  diluted: Partial<Record<'ordinaryNumeratorAdjustment'|'weightedAverageShares', EarningsBridgeOperand | null>>;
+  /** EPS exactly as printed in the filing, two decimals. */
+  reportedBasicEps: string;
+  reportedDilutedEps: string;
+};
+
+/** Recomputes one official quarter's basic and diluted EPS, each from its own
+ * reported denominator, and compares both with the printed values. Matching
+ * is explicit per basis: a single matching basis never reports `matched`. */
+export function reconcileReportedQuarterEps(input: ReportedQuarterEpsReconciliationInput) {
+  const printed = /^-?\d+\.\d{2}$/u;
+  if (!input || typeof input !== 'object' || !input.shared || !input.basic || !input.diluted
+    || typeof input.reportedBasicEps !== 'string' || typeof input.reportedDilutedEps !== 'string'
+    || !printed.test(input.reportedBasicEps) || !printed.test(input.reportedDilutedEps)) invalid('reconciliation_input_invalid');
+  const run = (shareBasis: 'basic' | 'diluted') => calculateEarningsBridge({
+    symbol: input.symbol, periodStart: input.periodStart, periodEnd: input.periodEnd, cutoff: input.cutoff,
+    periodKind: 'fiscal_quarter', classification: 'reported_reconciliation', shareBasis,
+    operands: { ...input.shared, ...input[shareBasis] },
+  });
+  const basic = run('basic');
+  const diluted = run('diluted');
+  const compare = (bridge: typeof basic, reported: string) => ({
+    reportedEps: reported,
+    recomputedEps: bridge.eps?.roundedToCents ?? null,
+    exactEps: bridge.eps?.amount ?? null,
+    numeratorTwd: bridge.eps?.numeratorTwd ?? null,
+    denominatorShares: bridge.eps?.denominatorShares ?? null,
+    matches: bridge.eps !== null && bridge.eps.roundedToCents === reported,
+  });
+  const basicResult = compare(basic, input.reportedBasicEps);
+  const dilutedResult = compare(diluted, input.reportedDilutedEps);
+  const missing = [...new Set([...basic.missing, ...diluted.missing])];
+  return {
+    schemaVersion: 'vnext-reported-eps-reconciliation-v1' as const,
+    symbol: input.symbol, periodStart: input.periodStart, periodEnd: input.periodEnd, cutoff: input.cutoff,
+    status: (missing.length > 0 ? 'incomplete' : basicResult.matches && dilutedResult.matches ? 'matched' : 'mismatch') as 'matched' | 'mismatch' | 'incomplete',
+    basic: basicResult, diluted: dilutedResult, missing,
+  };
+}

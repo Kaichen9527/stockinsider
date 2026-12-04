@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateEarningsBridge,type EarningsBridgeInput,type EarningsBridgeOperand } from './earnings-bridge.ts';
+import { calculateEarningsBridge,reconcileReportedQuarterEps,type EarningsBridgeInput,type EarningsBridgeOperand,type ReportedQuarterEpsReconciliationInput } from './earnings-bridge.ts';
 
 const scope={symbol:'2454',periodStart:'2027-01-01',periodEnd:'2027-12-31'};
 const cutoff='2026-11-18T13:30:00Z';
@@ -95,4 +95,64 @@ test('reported quarterly reconciliation retains basis and refuses model inputs o
   Object.assign(input.operands.netNonoperatingIncome!,{basis:'model_assumption'});
   assert.throws(()=>calculateEarningsBridge(input),/operand_invalid:netNonoperatingIncome/u);
   assert.throws(()=>calculateEarningsBridge({...input,periodKind:'next_four_quarters',periodStart:'2025-10-01'}),/reported_scope_invalid/u);
+});
+
+// Real MediaTek (2454) 2026 Q3 consolidated report, income statement p.6 and EPS note p.60.
+const q3={symbol:'2454',periodStart:'2026-07-01',periodEnd:'2026-09-30'};
+const q3Row=(value:number,unit:EarningsBridgeOperand['unit']='TWD',shareBasis?:EarningsBridgeOperand['shareBasis']):EarningsBridgeOperand=>({
+  ...q3,value,unit,basis:'reported',knownAt:'2026-10-30T08:00:00Z',
+  sourceRef:'MediaTek Q3 Consolidated Report p.6,p.60',
+  sourceSha256:'070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab',...(shareBasis?{shareBasis}:{}),
+});
+function reconciliation():ReportedQuarterEpsReconciliationInput {
+  return {...q3,cutoff:'2026-11-18T10:40:21Z',
+    shared:{operatingIncome:q3Row(27102213000),netNonoperatingIncome:q3Row(6470787000),
+      incomeTaxExpense:q3Row(5374218000),noncontrollingIncome:q3Row(316433000)},
+    basic:{ordinaryNumeratorAdjustment:q3Row(0,'TWD','basic'),weightedAverageShares:q3Row(1593616364,'shares','basic')},
+    diluted:{ordinaryNumeratorAdjustment:q3Row(0,'TWD','diluted'),weightedAverageShares:q3Row(1596282109,'shares','diluted')},
+    reportedBasicEps:'17.50',reportedDilutedEps:'17.47'};
+}
+
+test('one official quarter reproduces both reported EPS from its own basic and diluted denominators',()=>{
+  const output=reconcileReportedQuarterEps(reconciliation());
+  assert.equal(output.status,'matched');
+  assert.deepEqual(output.basic,{reportedEps:'17.50',recomputedEps:'17.50',exactEps:'17.496274',
+    numeratorTwd:'27882349000',denominatorShares:'1593616364',matches:true});
+  assert.deepEqual(output.diluted,{reportedEps:'17.47',recomputedEps:'17.47',exactEps:'17.467056',
+    numeratorTwd:'27882349000',denominatorShares:'1596282109',matches:true});
+  assert.deepEqual(output.missing,[]);
+});
+
+test('swapping the denominators, a wrong printed EPS, or a missing operand never reports a match',()=>{
+  const swapped=reconciliation();
+  swapped.basic.weightedAverageShares=q3Row(1596282109,'shares','basic');
+  swapped.diluted.weightedAverageShares=q3Row(1593616364,'shares','diluted');
+  const swap=reconcileReportedQuarterEps(swapped);
+  assert.equal(swap.status,'mismatch');
+  assert.equal(swap.basic.recomputedEps,'17.47');
+  assert.equal(swap.diluted.recomputedEps,'17.50');
+
+  const half=reconcileReportedQuarterEps({...reconciliation(),reportedDilutedEps:'17.50'});
+  assert.equal(half.status,'mismatch');
+  assert.equal(half.basic.matches,true);
+  assert.equal(half.diluted.matches,false);
+
+  const gap=reconciliation();
+  gap.shared.incomeTaxExpense=null;
+  const incomplete=reconcileReportedQuarterEps(gap);
+  assert.equal(incomplete.status,'incomplete');
+  assert.equal(incomplete.basic.recomputedEps,null);
+  assert.deepEqual(incomplete.missing,['incomeTaxExpense']);
+});
+
+test('wrong share basis, wrong period, cumulative scope and unrounded printed EPS are rejected',()=>{
+  const wrongBasis=reconciliation();
+  wrongBasis.diluted.weightedAverageShares=q3Row(1596282109,'shares','basic');
+  assert.throws(()=>reconcileReportedQuarterEps(wrongBasis),/operand_invalid:weightedAverageShares/u);
+  const wrongPeriod=reconciliation();
+  wrongPeriod.shared.operatingIncome=Object.assign(q3Row(27102213000),{periodStart:'2026-01-01'});
+  assert.throws(()=>reconcileReportedQuarterEps(wrongPeriod),/operand_invalid:operatingIncome/u);
+  assert.throws(()=>reconcileReportedQuarterEps({...reconciliation(),periodStart:'2026-01-01'}),/scope_invalid/u);
+  assert.throws(()=>reconcileReportedQuarterEps({...reconciliation(),reportedBasicEps:'17.5'}),/reconciliation_input_invalid/u);
+  assert.throws(()=>reconcileReportedQuarterEps({...reconciliation(),cutoff:'2026-09-30T00:00:00Z'}),/reported_scope_invalid/u);
 });

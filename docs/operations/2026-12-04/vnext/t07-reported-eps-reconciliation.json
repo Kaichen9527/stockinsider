@@ -1,0 +1,151 @@
+{
+  "schemaVersion": "stockinsider-reported-eps-reconciliation-observation-v1",
+  "scope": "public_issuer_document_reconciliation",
+  "source": {
+    "url": "https://www.mediatek.com/hubfs/MediaTek-Assets/Pdfs/Financial%20Reports/2026/Q3%20Consolidated%20Report.pdf",
+    "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab",
+    "incomeStatementPage": 6,
+    "epsNotePage": 60
+  },
+  "replay": "cd web && node --experimental-strip-types scripts/replay-earnings-bridge.mjs <input.json>",
+  "input": {
+    "schemaVersion": "vnext-reported-eps-reconciliation-input-v1",
+    "symbol": "2454",
+    "periodStart": "2026-07-01",
+    "periodEnd": "2026-09-30",
+    "cutoff": "2026-11-18T10:40:21Z",
+    "shared": {
+      "operatingIncome": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 27102213000,
+        "unit": "TWD",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab"
+      },
+      "netNonoperatingIncome": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 6470787000,
+        "unit": "TWD",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab"
+      },
+      "incomeTaxExpense": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 5374218000,
+        "unit": "TWD",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab"
+      },
+      "noncontrollingIncome": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 316433000,
+        "unit": "TWD",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab"
+      }
+    },
+    "basic": {
+      "ordinaryNumeratorAdjustment": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 0,
+        "unit": "TWD",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab",
+        "shareBasis": "basic"
+      },
+      "weightedAverageShares": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 1593616364,
+        "unit": "shares",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab",
+        "shareBasis": "basic"
+      }
+    },
+    "diluted": {
+      "ordinaryNumeratorAdjustment": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 0,
+        "unit": "TWD",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab",
+        "shareBasis": "diluted"
+      },
+      "weightedAverageShares": {
+        "symbol": "2454",
+        "periodStart": "2026-07-01",
+        "periodEnd": "2026-09-30",
+        "value": 1596282109,
+        "unit": "shares",
+        "basis": "reported",
+        "knownAt": "2026-10-30T08:00:00Z",
+        "sourceRef": "MediaTek Q3 Consolidated Report p.6,p.60",
+        "sourceSha256": "070aad29b8624a0c0c746429bdccffde4228e27805e4b578080758255676adab",
+        "shareBasis": "diluted"
+      }
+    },
+    "reportedBasicEps": "17.50",
+    "reportedDilutedEps": "17.47"
+  },
+  "output": {
+    "schemaVersion": "vnext-reported-eps-reconciliation-v1",
+    "symbol": "2454",
+    "periodStart": "2026-07-01",
+    "periodEnd": "2026-09-30",
+    "cutoff": "2026-11-18T10:40:21Z",
+    "status": "matched",
+    "basic": {
+      "reportedEps": "17.50",
+      "recomputedEps": "17.50",
+      "exactEps": "17.496274",
+      "numeratorTwd": "27882349000",
+      "denominatorShares": "1593616364",
+      "matches": true
+    },
+    "diluted": {
+      "reportedEps": "17.47",
+      "recomputedEps": "17.47",
+      "exactEps": "17.467056",
+      "numeratorTwd": "27882349000",
+      "denominatorShares": "1596282109",
+      "matches": true
+    },
+    "missing": []
+  },
+  "controls": {
+    "swappedDenominatorsStatus": "mismatch",
+    "wrongPrintedDilutedEpsStatus": "mismatch",
+    "missingOperandStatus": "incomplete",
+    "wrongShareBasisRejected": true,
+    "cumulativePeriodRejected": true,
+    "productionWrites": 0
+  }
+}

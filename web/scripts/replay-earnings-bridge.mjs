@@ -1,5 +1,5 @@
 import { open } from 'node:fs/promises';
-import { calculateEarningsBridge } from '../src/lib/vnext/earnings-bridge.ts';
+import { calculateEarningsBridge, reconcileReportedQuarterEps } from '../src/lib/vnext/earnings-bridge.ts';
 import { buildEarningsScenarioReview } from '../src/lib/vnext/earnings-scenario-review.ts';
 
 if (process.argv.length !== 3) throw Error('usage: replay-earnings-bridge.mjs input.json');
@@ -13,7 +13,9 @@ try {
   const input=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,count)));
   const result = input?.schemaVersion === 'vnext-earnings-scenario-input-v1'
     ? buildEarningsScenarioReview(input)
-    : calculateEarningsBridge(input);
+    : input?.schemaVersion === 'vnext-reported-eps-reconciliation-input-v1'
+      ? reconcileReportedQuarterEps(input)
+      : calculateEarningsBridge(input);
   process.stdout.write(JSON.stringify(result,null,2)+'\n');
 } finally {
   await file.close();
