@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "podcast-private-transcript-replay-v1",
+  "scope": "private analysis only; no audio, transcript text or candidate was stored in Git or the application ledger",
+  "episode": "EP717",
+  "publishedAt": "2026-11-25T15:57:33+08:00",
+  "officialFeed": "https://feeds.soundon.fm/podcasts/954689a5-3096-43a4-a80b-7810b219cef3.xml",
+  "audioSha256": "65d495c0f0db4e61d7104b6a5d64145cb3b7b79a86f2ca2585e759f39d7a286c",
+  "transcriptFileSha256": "4e444ca02ad1092595f62e3066111917e5118a776f9a3e36ad1edc606b8fbfed",
+  "segmentCount": 2348,
+  "lastEndSeconds": 3029.58,
+  "roster": { "source": "2026-11-24 TWSE and TPEx daily quote files, four-digit ordinary codes", "codeCount": 1987 },
+  "resolver": "podcastStockCodes/explicit-marker (unchanged production resolver)",
+  "locators": [],
+  "status": "no_marked_roster_codes",
+  "candidateWrites": 0,
+  "reviewedCues": 4,
+  "limits": [
+    "ASR was not manually checked word by word",
+    "The resolver only accepts an explicit marker plus a roster code; spoken company names are not resolved, so a zero result is not proof the episode never discussed a Taiwan issuer",
+    "The only named issuer in the reviewed cues is a US company (host speculation), which cannot become a Taiwan candidate",
+    "Source review, ordinary-share validation, ranking and website acceptance stay unexecuted until a locator exists"
+  ],
+  "reproduce": "node --experimental-strip-types web/scripts/replay-podcast-private-transcript.mjs <private transcript.json> <twse_quotes.csv> <tpex_quotes.csv>"
+}
