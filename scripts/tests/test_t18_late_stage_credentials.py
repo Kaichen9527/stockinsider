@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 from deployment.staging.vnext.t17_keyfd import stage_credentials as c,late_stage_credentials as late
 from deployment.staging.vnext.t17_keyfd import portable_restore_engine as engine,t18_readpoint_diagnostics as d
+from deployment.staging.vnext.t17_keyfd.t18_release_assets import RELEASE_PINS
 from test_t17_portable_restore_engine import public_archive
 
 
@@ -28,6 +29,11 @@ CREATE TABLE public.radar_publication_state(window_key text,status text,last_att
 INSERT INTO public.radar_public_snapshots(id,etag,content_as_of,published_at,payload_json,window_key,status) VALUES
  ('00000000-0000-4000-8000-000000000100','PUBLIC_ETAG','2026-09-19Z','2026-09-19Z','{"asOf":"2026-09-19Z"}','home','valid'),
  ('00000000-0000-4000-8000-000000000101','PUBLIC_ETAG','2026-09-19Z','2026-09-19Z','{"asOf":"2026-09-19Z"}','daily','valid');'''
+
+
+class PinnedDailyAssets:
+    """Release identities only; carries no runtime authority or asset handles."""
+    releases=[{'sourceCommit':commit,'manifestSha256':pin} for commit,pin in RELEASE_PINS]
 
 
 class PublicBroker:
@@ -98,7 +104,7 @@ class LateStageCredentialTests(unittest.TestCase):
                     clone._ValidatedClone__sql(FIXTURE_RADAR)
                     clone._ValidatedClone__rest_socket=lambda:activated.append(True)
                     with patch('deployment.staging.vnext.t17_keyfd.late_stage_credentials.request_fresh_stage',side_effect=c.StageCredentialRejected('lifetime')):
-                        clone.rehearse_fixed_next(app,rest,object())
+                        clone.rehearse_fixed_next(app,rest,PinnedDailyAssets())
             self.assertEqual(str(error.exception),'t18_stage_credential_lifetime_failed')
             self.assertEqual(d.readpoint_after_cleanup(error.exception),{'phase':'stage_credential_lifetime','errorClass':'stage_lifetime','ownedCloneCleanupVerified':True})
             self.assertEqual(app.ops,['SHUTDOWN']);self.assertEqual(rest.ops,[]);self.assertEqual(activated,[True])
@@ -124,7 +130,7 @@ class LateStageCredentialTests(unittest.TestCase):
                         def socket_refusal():raise OSError('PUBLIC_SOCKET_PATH_DO_NOT_EXPORT')
                         clone._ValidatedClone__rest_socket=socket_refusal
                         if phase=='candidate_detail_query':clone.observe_candidate_detail()
-                        else:clone.rehearse_fixed_next(app,rest,object())
+                        else:clone.rehearse_fixed_next(app,rest,PinnedDailyAssets())
                 self.assertEqual(d.readpoint_after_cleanup(error.exception),{'phase':phase,'errorClass':'os_error','ownedCloneCleanupVerified':True})
                 self.assertEqual(app.ops,[]);self.assertEqual(rest.ops,[])
                 self.assertEqual(list(Path(directory).iterdir()),[])
@@ -147,7 +153,7 @@ class LateStageCredentialTests(unittest.TestCase):
                     with patch('deployment.staging.vnext.t17_keyfd.late_stage_credentials.request_fresh_stage',return_value=(secret,token)), \
                          patch('deployment.staging.vnext.t17_keyfd.t18_broker_transport.connect_fixed_app_broker',return_value=nullcontext(fresh)), \
                          patch('deployment.staging.vnext.t17_keyfd.t18_runtime_observation.observe_three_uid_budget',return_value=None):
-                        clone.rehearse_fixed_next(app,rest,object())
+                        clone.rehearse_fixed_next(app,rest,PinnedDailyAssets())
             self.assertEqual(d.readpoint_after_cleanup(error.exception),{'phase':'rest_configure','errorClass':'os_error','ownedCloneCleanupVerified':True})
             self.assertEqual(rest.ops,['CONFIGURE','SHUTDOWN']);self.assertEqual(fresh.ops,['SHUTDOWN'])
             self.assertEqual(secret,bytes(32));self.assertEqual(list(Path(directory).iterdir()),[])

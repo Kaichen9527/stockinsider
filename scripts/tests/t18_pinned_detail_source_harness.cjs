@@ -14,12 +14,16 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),cryp
   'tw-market.ts':'d98636ebceeb53899f133bb8729cd899becc292c',
   '../app/api/stocks/[symbol]/candidate-detail/route.ts':'3b06b3833a409830b9e4879ab68197c9ba7d2b02'};
  const lib=path.join(root,'web/src/lib');
+ // Pinned files are the reviewed Git objects, not the evolving working tree.
+ const frozen=new Map();
  for(const [file,pin]of Object.entries(pins)){
-  const raw=fs.readFileSync(path.resolve(lib,file));
+  const raw=require('node:child_process').execFileSync('git',['-C',root,'cat-file','blob',pin]);
   if(crypto.createHash('sha1').update(Buffer.concat([Buffer.from('blob '+raw.length+'\0'),raw])).digest('hex')!==pin)throw Error('pin');
+  frozen.set(path.resolve(lib,file),raw.toString('utf8'));
  }
+ const read=file=>frozen.get(file)??fs.readFileSync(file,'utf8');
  const client=createClient('http://127.0.0.1:3302',input.token,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{headers:{Authorization:'Bearer '+input.token}}});
- const market=fs.readFileSync(path.join(lib,'tw-market.ts'),'utf8');
+ const market=read(path.join(lib,'tw-market.ts'));
  const start=market.indexOf('export function resolveTaiwanFinalPublicationSemantics');
  const end=market.indexOf('\nasync function withOfficialMarketSlot',start);
  const pure="const TAIWAN_FINAL_DATASETS=['daily_price','daily_valuation'];\n"+market.slice(start,end);
@@ -41,7 +45,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),cryp
  function load(file){
   if(!fs.existsSync(file))file+='.ts';
   if(cache.has(file))return cache.get(file).exports;
-  return compile(fs.readFileSync(file,'utf8'),file).exports;
+  return compile(read(file),file).exports;
  }
  const route=load(path.join(root,'web/src/app/api/stocks/[symbol]/candidate-detail/route.ts'));
  const url='http://127.0.0.1:3000/api/stocks/'+input.symbol+'/candidate-detail?revision='+input.revision;

@@ -24,7 +24,8 @@ function sourceOnlyCompose(metadata){
  return {status:'SOURCE_ONLY_COMPOSED',metadata:{...metadata,datasetCompleteness:summary}};
 }
 function frozenOracle(root,modules){
- const raw=fs.readFileSync(path.join(root,'web/src/lib/tw-market.ts'));
+ // The frozen consumer is the reviewed Git object, not the evolving working tree.
+ const raw=require('node:child_process').execFileSync('git',['-C',root,'cat-file','blob',SOURCE_BLOB]);
  if(crypto.createHash('sha1').update(Buffer.concat([Buffer.from('blob '+raw.length+'\0'),raw])).digest('hex')!==SOURCE_BLOB)throw Error('frozen_source_mismatch');
  const ts=require(path.join(modules,'typescript'));
  const parsed=ts.createSourceFile('PUBLIC_FROZEN_SOURCE.ts',raw.toString(),ts.ScriptTarget.ES2022,true);

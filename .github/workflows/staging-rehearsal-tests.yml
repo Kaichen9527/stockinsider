@@ -1,0 +1,57 @@
+name: Staging rehearsal tests (T17/T18)
+
+# Candidate diagnostics only. This runs pull-request code, so it holds no secrets,
+# keeps a read-only token and grants no release or merge authority. It does not
+# replace the protected `stockinsider-v3-gate-root` check.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/staging-rehearsal-tests.yml'
+      - 'deployment/staging/vnext/**'
+      - 'deployment/vps/bootstrap-stockinsider-postgres.sql'
+      - 'migrations/20260911_contabo_data_plane_v1.sql'
+      - 'scripts/build-contabo-restore-list.mjs'
+      - 'scripts/tests/**'
+      - 'web/package-lock.json'
+      - 'web/src/app/api/**'
+      - 'web/src/lib/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-rehearsal-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Several tests load reviewed historical Git blobs.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.14.0'
+      - name: Install PostgreSQL 17 and the fixed Node path
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq --no-install-recommends postgresql-17 python3-venv
+          sudo install -o root -g root -m 0755 "$(command -v node)" /usr/bin/node22
+      - name: Install locked test dependencies
+        run: |
+          npm --prefix web ci --ignore-scripts
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet 'cryptography==51.0.1'
+      - name: Run T17 and T18 tests
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONPATH: '.:scripts/tests'
+        run: |
+          modules=()
+          for file in scripts/tests/test_t1[78]*.py; do
+            modules+=("$(basename "$file" .py)")
+          done
+          "$RUNNER_TEMP/venv/bin/python" -m unittest "${modules[@]}"
