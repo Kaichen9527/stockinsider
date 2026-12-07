@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { parseCandidateMopsFacts, type CandidateOfficialFinancial, type ParsedFact } from './candidate-official-financials.ts';
+import { parseCandidateMopsFacts, reportedFinancialPeriodSemantics, type CandidateOfficialFinancial, type ParsedFact } from './candidate-official-financials.ts';
 import type { CandidateFinancialLocalParserResult } from './candidate-financial-local-parser.ts';
 import { candidateFinancialStructuralAdmission } from './candidate-financial-fact-acceptance.ts';
 
@@ -238,11 +238,11 @@ export function candidateFinancialFactsFromValidatedManifest(input: {
     && /http:\/\/www[.]xbrl[.]org\/(?:2008|2013)\/inlineXBRL/u.test(new TextDecoder().decode(input.bytes))
     && !parse.factAcceptance?.extractedInstanceSha256) return [];
   const collectedAt = new Date(input.collectedAt).toISOString();
-  const locators = new Set(parse.locators.map((row) => `${row.xbrl_context}\u0000${row.xbrl_concept}`));
+  const locators = new Set(parse.locators.map((row) => `${row.xbrl_context}^@${row.xbrl_concept}`));
   const facts: ParsedFact[] = [];
   for (const row of parse.validatedFacts || []) {
     if (row.entity_identifier !== input.candidate.symbol || row.dimension_count !== 0
-      || row.period_end !== input.periodEnd || !locators.has(`${row.xbrl_context}\u0000${row.xbrl_concept}`)) continue;
+      || row.period_end !== input.periodEnd || !locators.has(`${row.xbrl_context}^@${row.xbrl_concept}`)) continue;
     const concept = row.xbrl_concept.split(':').at(-1)?.replace(/[^A-Za-z0-9]/gu, '').toLowerCase() || '';
     const factKey = DOCUMENT_FLOW_KEYS[concept] || DOCUMENT_INSTANT_KEYS[concept]
       || DOCUMENT_PER_SHARE_KEYS[concept] || DOCUMENT_SHARE_KEYS[concept];
@@ -254,10 +254,7 @@ export function candidateFinancialFactsFromValidatedManifest(input: {
     if (row.unit !== unit || !Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER
       || (instant ? row.duration_kind !== 'instant' || row.period_start !== null
         : row.duration_kind !== 'quarterly' || !row.period_start || !isDate(row.period_start) || row.period_start > row.period_end)) continue;
-    const yearStart = `${row.period_end.slice(0, 4)}-01-01`;
-    const quarterStart = `${row.period_end.slice(0, 4)}-${String(Number(row.period_end.slice(5, 7)) - 2).padStart(2, '0')}-01`;
-    const periodSemantics = instant ? 'instant' : row.period_start === quarterStart ? 'discrete_quarter'
-      : row.period_start === yearStart ? 'year_to_date' : null;
+    const periodSemantics = reportedFinancialPeriodSemantics(row.period_start, row.period_end);
     if (!periodSemantics) continue;
     const identity = createHash('sha256').update(JSON.stringify({ context: row.xbrl_context,
       concept: row.xbrl_concept, unit, factKey, value: row.value, start: row.period_start, end: row.period_end,
@@ -271,7 +268,9 @@ export function candidateFinancialFactsFromValidatedManifest(input: {
       // public availability. Collection is the conservative known timestamp.
       filingPublishedAt: collectedAt, sourceTimestamp: collectedAt, collectedAt,
       filingRestatementId: `issuer-document:${input.documentSha256}`,
-      sourceRef: `issuer-document:${input.documentSha256}:${identity}`,
+      // The authority RPC caps source_ref at 120 characters. Keep the full
+      // document hash used by provenance lookups and 156 bits of fact identity.
+      sourceRef: `issuer-document:${input.documentSha256}:${identity.slice(0, 39)}`,
       locator: { xbrl_context: row.xbrl_context, xbrl_concept: row.xbrl_concept,
         period_semantics: periodSemantics,
         response_url: input.sourceUrl, semantic_mapper: parse.schema === 'candidate-financial-document-parser-v2'

@@ -1,0 +1,145 @@
+/**
+ * Research-desk policy: the ONLY place funnel thresholds live.
+ *
+ * Every later desk module reads its numbers from `DESK_POLICY`; none may hard-code
+ * a threshold. Changing a value here changes the next report, and
+ * `DESK_POLICY_VERSION` must be bumped in the same edit so each report records
+ * which policy produced it (spec: desk-funnel-ranking, "Keep Thresholds in One
+ * Policy File"). The policy test pins the version to a fingerprint of the values,
+ * so editing a number without bumping the version fails `npm run test:desk`.
+ *
+ * Outputs are rule-derived research signals, not personalised investment advice.
+ */
+
+export const DESK_POLICY_VERSION = 'desk-policy-v1.0.0';
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
+
+const policy = {
+  version: DESK_POLICY_VERSION,
+
+  /** Market exposure call (desk-market-regime). */
+  market: {
+    /** Index trend moving-average windows (trading days). */
+    trendShortMaDays: 20,
+    trendLongMaDays: 60,
+    /** Breadth = share of stocks above their 20-day average; below this with both indices under MA60 => `cash`. */
+    breadthCashBelow: 0.35,
+    breadthMaDays: 20,
+    /** Minimum index bars before the trend factor is trusted; fewer => `unknown`. */
+    minIndexBars: 60,
+  },
+
+  /** "Already launched" gate (desk-launched-scan). */
+  launched: {
+    /** A trigger must fall within the last N trading days. */
+    windowTradingDays: 10,
+    /** Close above the prior N-day high ... */
+    breakoutHighDays: 25,
+    /** ... on volume >= ratio x prior N-day average volume. */
+    volumeRatioMin: 1.4,
+    volumeAverageDays: 50,
+    /** 20-day average turnover (NT$) floor. */
+    turnoverAverageDays: 20,
+    minAverageTurnoverTwd: 50_000_000,
+    /** Official limit-up band (fraction of previous close); the official daily limit price wins when present. */
+    limitUpFallbackPct: 0.1,
+    /** Hold-above-breakout: closes stay >= breakout price for sessions in [min, max] after the breakout. */
+    holdMinSessions: 1,
+    holdMaxSessions: 5,
+    /** Overheated / wait markers. */
+    overheatedAboveMa20Pct: 0.15,
+    overheatedAboveBreakoutPct: 0.1,
+  },
+
+  /** Source intake (desk-source-intake). */
+  sources: {
+    /** A mention counts for N days from its ORIGINAL publication time. */
+    freshnessDays: 30,
+    /** Older mentions count only with a dated catalyst within the next N months. */
+    catalystWindowMonths: 6,
+    /** Telegram / PTT look-back for pagination. */
+    lookbackDays: 45,
+    /** 定錨 member-site reading: low rate and a daily cap. */
+    investanchorsMinIntervalMs: 8_000,
+    investanchorsDailyArticleCap: 40,
+  },
+
+  /** Anchored valuation (desk-anchored-valuation). */
+  valuation: {
+    /** Own-history P/E percentiles for bear / base / bull. */
+    bearPercentile: 25,
+    basePercentile: 50,
+    bullPercentile: 75,
+    /** Minimum historical P/E observations; fewer => `insufficient_pe_history`. */
+    minPeObservations: 48,
+    /** Base-case upside vs latest close required to leave valuation stage (fraction). */
+    minBaseUpside: 0.15,
+  },
+
+  /** Technical and chips timing (desk-technical-timing). */
+  technical: {
+    /** Minimum daily bars for a full score. */
+    minBars: 240,
+    macd: { fast: 12, slow: 26, signal: 9 },
+    atrDays: 14,
+    /** Reference stop = entry reference - multiple x ATR. */
+    atrStopMultiple: 2,
+    /** Chips windows (trading days) for foreign / investment-trust net flows. */
+    chipsShortDays: 5,
+    chipsLongDays: 20,
+  },
+
+  /** Cheap-value tab (desk-funnel-ranking). */
+  cheapValue: {
+    /** P/E at or below own N-year percentile ... */
+    ownHistoryYears: 5,
+    ownHistoryPercentile: 25,
+    /** ... and at or below this multiple of the market median P/E. */
+    maxMarketMedianMultiple: 0.7,
+    /** Revenue YoY averaged over the last N months must be >= min. */
+    revenueMonths: 3,
+    minRevenueYoy: 0,
+  },
+
+  /** Funnel and ranking (desk-funnel-ranking). */
+  funnel: {
+    topN: 10,
+  },
+
+  /** Manual multi-role debate (desk-debate). */
+  debate: {
+    maxStocksPerRun: 12,
+    /** bull, bear, risk-manager verdict. */
+    callsPerStock: 3,
+    /** Per-run request cap = maxStocksPerRun x callsPerStock. */
+    maxRequestsPerRun: 36,
+    /** The scheduled daily run must never call an AI CLI. */
+    allowInScheduledRun: false,
+  },
+
+  /** Outcome tracking (desk-private-report). */
+  outcomes: {
+    horizonsTradingDays: [5, 20, 60],
+    targetGainPct: 0.2,
+    stopLossPct: -0.15,
+    barrierWindowTradingDays: 20,
+  },
+
+  /** Local run schedule (generated, never installed by an agent). */
+  schedule: {
+    timeZone: 'Asia/Taipei',
+    dailyRunLocalTime: '21:35',
+    /** TWSE / TPEx regular session close, Asia/Taipei. */
+    marketCloseLocalTime: '13:30',
+  },
+} as const;
+
+export const DESK_POLICY = deepFreeze(policy);
+export type DeskPolicy = typeof DESK_POLICY;

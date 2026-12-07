@@ -165,16 +165,38 @@ function conceptSuffix(value: string | undefined) {
   return String(value || '').split(':').at(-1)?.replace(/[^A-Za-z0-9]/gu, '').toLowerCase() || '';
 }
 
-function parseContexts(html: string) {
+export function reportedFinancialPeriodSemantics(start: string | null, end: string) {
+  if (!/^\d{4}-(?:03-31|06-30|09-30|12-31)$/u.test(end)) return null;
+  if (start === null) return 'instant';
+  const year = end.slice(0, 4);
+  const quarterStartMonth = String(Number(end.slice(5, 7)) - 2).padStart(2, '0');
+  if (start === `${year}-${quarterStartMonth}-01`) return 'discrete_quarter';
+  return start === `${year}-01-01` ? 'year_to_date' : null;
+}
+
+function parseContexts(html: string, symbol: string) {
   const output = new Map<string, { start: string | null; end: string; instant: boolean }>();
+  const seen = new Set<string>();
   for (const match of html.matchAll(/<xbrli:context\b([^>]*)>([\s\S]*?)<\/xbrli:context>/giu)) {
     const id = attributes(match[1]).id;
-    if (!id || /<(?:[A-Za-z0-9_-]+:)?(?:segment|scenario|explicitMember|typedMember)\b/iu.test(match[2])) continue;
-    const start = match[2].match(/<xbrli:startDate>(\d{4}-\d{2}-\d{2})<\/xbrli:startDate>/iu)?.[1];
-    const end = match[2].match(/<xbrli:endDate>(\d{4}-\d{2}-\d{2})<\/xbrli:endDate>/iu)?.[1];
-    const instant = match[2].match(/<xbrli:instant>(\d{4}-\d{2}-\d{2})<\/xbrli:instant>/iu)?.[1];
-    if (start && end) output.set(id, { start, end, instant: false });
-    else if (instant) output.set(id, { start: null, end: instant, instant: true });
+    if (!id) continue;
+    if (seen.has(id)) {
+      output.delete(id);
+      continue;
+    }
+    seen.add(id);
+    const body = match[2];
+    if (/<(?:[A-Za-z0-9_-]+:)?(?:segment|scenario|explicitMember|typedMember)\b/iu.test(body)) continue;
+    const entities = [...body.matchAll(/<xbrli:entity\b[^>]*>([\s\S]*?)<\/xbrli:entity>/giu)];
+    if (entities.length !== 1) continue;
+    const identifiers = [...entities[0][1].matchAll(/<xbrli:identifier\b([^>]*)>([^<]+)<\/xbrli:identifier>/giu)];
+    if (identifiers.length !== 1 || identifiers[0][2].trim() !== symbol
+      || !/^https?:\/\/www[.]twse[.]com[.]tw\/?$/u.test(attributes(identifiers[0][1]).scheme ?? '')) continue;
+    const start = body.match(/<xbrli:startDate>(\d{4}-\d{2}-\d{2})<\/xbrli:startDate>/iu)?.[1];
+    const end = body.match(/<xbrli:endDate>(\d{4}-\d{2}-\d{2})<\/xbrli:endDate>/iu)?.[1];
+    const instant = body.match(/<xbrli:instant>(\d{4}-\d{2}-\d{2})<\/xbrli:instant>/iu)?.[1];
+    if (start && end && !instant) output.set(id, { start, end, instant: false });
+    else if (instant && !start && !end) output.set(id, { start: null, end: instant, instant: true });
   }
   return output;
 }
@@ -238,9 +260,11 @@ export function parseCandidateMopsFacts(html: string, input: CandidateOfficialFi
   if (html.length < 100 || html.length > 12_000_000
     || (![MOPS_INLINE_URL,MOPS_DOWNLOAD_URL].some((url) => input.sourceUrl === url || input.sourceUrl.startsWith(`${url}?`))
       && !/^issuer-document:[0-9a-f]{64}$/u.test(input.sourceRefPrefix || ''))) return [];
-  const contexts = parseContexts(html);
-  const declaredUnits = parseUnits(html);
-  const auditDate = parseAuditDate(html);
+  if (!/^\d{4,6}$/u.test(input.symbol)) return [];
+  const filing = html.replace(/<!--[\s\S]*?-->/gu, '');
+  const contexts = parseContexts(filing, input.symbol);
+  const declaredUnits = parseUnits(filing);
+  const auditDate = parseAuditDate(filing);
   if (!auditDate) return [];
   const auditSignedAt = `${auditDate}T00:00:00Z`;
   if (Date.parse(auditSignedAt) > Date.parse(input.collectedAt)) return [];
@@ -250,7 +274,7 @@ export function parseCandidateMopsFacts(html: string, input: CandidateOfficialFi
   const filingPublishedAt = new Date(input.collectedAt).toISOString();
   const filingRestatementId = restatementId(html, auditDate);
   const rows: ParsedFact[] = [];
-  for (const match of html.matchAll(/<ix:nonFraction\b([^>]*)>([\s\S]*?)<\/ix:nonFraction>/giu)) {
+  for (const match of filing.matchAll(/<ix:nonFraction\b([^>]*)>([\s\S]*?)<\/ix:nonFraction>/giu)) {
     const attrs = attributes(match[1]);
     const context = contexts.get(attrs.contextref);
     const value = finiteFact(match[2], attrs.scale, attrs.sign);
@@ -276,6 +300,8 @@ export function parseCandidateMopsFacts(html: string, input: CandidateOfficialFi
     if (!factKey || resolvedUnit !== unit) continue;
     const isInstantFact = Boolean(BALANCE_FACTS[concept]) || SHARES_OUTSTANDING_CONCEPTS.has(concept);
     if (isInstantFact !== context.instant) continue;
+    const periodSemantics = reportedFinancialPeriodSemantics(context.start, context.end);
+    if (periodSemantics === null) continue;
     rows.push({
       stockId: input.stockId, symbol: input.symbol, factKey, periodStart: context.start, periodEnd: context.end,
       durationKind: context.instant ? 'instant' : 'quarterly', value, unit, provider: 'mops',
@@ -289,6 +315,7 @@ export function parseCandidateMopsFacts(html: string, input: CandidateOfficialFi
         xbrl_context: attrs.contextref || '',
         xbrl_concept: attrs.name || '',
         unit_ref: attrs.unitref || '',
+        period_semantics: periodSemantics,
         response_url: input.sourceUrl,
       },
     });
@@ -333,6 +360,21 @@ export function candidateFinancialPeriodPredatesListing(
 
 export async function fetchCandidateMopsFiling(candidate: CandidateOfficialFinancial, year: number, quarter: number) {
   await verifyAdmittedResearch(candidate.symbol);
+  return fetchCandidateMopsFilingCore(candidate,year,quarter);
+}
+/** Separate private-data-preparation authority; never fabricates research work. */
+export async function fetchPreparedCandidateMopsFiling(capability:unknown,candidate:CandidateOfficialFinancial,year:number,quarter:number){
+  const {verifyFinancialPreparation}=await import('./vnext/financial-preparation.ts');
+  const sourceUrl = candidateMopsDownloadUrl(candidate.symbol, year, quarter);
+  const preflight = async () => {
+    await verifyFinancialPreparation(capability, {
+      operation: 'acquire', symbol: candidate.symbol, sourceUrl, minimumRemainingMs: 15_000,
+    });
+  };
+  await preflight();
+  return fetchCandidateMopsFilingCore(candidate, year, quarter, preflight);
+}
+async function fetchCandidateMopsFilingCore(candidate:CandidateOfficialFinancial,year:number,quarter:number,preflight?:()=>Promise<void>){
   const sourceUrl = candidateMopsDownloadUrl(candidate.symbol,year,quarter);
   const periodEnd = `${year}-${['03-31', '06-30', '09-30', '12-31'][quarter - 1]}`;
   let lastError: unknown = null;
@@ -342,6 +384,7 @@ export async function fetchCandidateMopsFiling(candidate: CandidateOfficialFinan
       // policy blocks a VPS address. Manual redirect handling keeps that body
       // inspectable instead of reducing it to Node's opaque `fetch failed`.
       // Use the form's official document download, not the Big5 preview page.
+      if(preflight)await preflight();
       const response = await fetch(MOPS_DOWNLOAD_URL, { method:'POST',body:new URL(sourceUrl).searchParams,
         headers: { Accept: 'application/xhtml+xml,text/html', 'user-agent': 'StockInsider/5.0' }, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
       if (!response.body) throw new Error('mops_empty_response');
@@ -374,7 +417,7 @@ export async function fetchCandidateMopsFiling(candidate: CandidateOfficialFinan
     } catch (error) {
       lastError = error;
       if (/security_blocked/iu.test(finMindFinancialErrorDetail(error))) break;
-      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+      if (attempt < 2) {if(preflight)await preflight();await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));}
     }
   }
   throw new Error(lastError ? finMindFinancialErrorDetail(lastError) : 'mops_unavailable');
@@ -1010,3 +1053,28 @@ export async function refreshCandidateOfficialFinancials(
     failures,
   };
 }
+
+/** Prepared profile deliberately accepts only a bounded full official response.
+ * It never invokes Range/curl, FinMind, alternate hosts or issuer IR fallback. */
+export async function fetchPreparedOfficialFinancialPayload(capability:unknown,sourceUrl:string){
+  const {verifyFinancialPreparation}=await import('./vnext/financial-preparation.ts');
+  let last:unknown;
+  for(let attempt=0;attempt<3;attempt++){
+    await verifyFinancialPreparation(capability,{operation:'acquire',sourceUrl,minimumRemainingMs:15000});
+    try{
+      const response=await fetch(sourceUrl,{headers:{Accept:'application/json','user-agent':'StockInsider/financial-preparation-v1'},redirect:'error',signal:AbortSignal.timeout(12000)});
+      const complete=await readBoundedTpexBody(response,12000000);
+      const body=new TextDecoder('utf-8',{fatal:true}).decode(complete.bytes);
+      const rejected=classifyFinancialResponse(response.status,response.headers.get('content-type'),body);
+      if(rejected)throw Error(`prepared_official_${rejected}`);
+      return {response,body,rawBytes:complete.bytes,responseBytes:complete.responseBytes};
+    }catch(error){
+      last=error;
+      if(error instanceof Error&&/prepared_official_(?:security_blocked|http_not_found|http_rate_limited|html_rejected)/u.test(error.message))throw error;
+      if(attempt<2){await verifyFinancialPreparation(capability,{operation:'acquire',sourceUrl,minimumRemainingMs:15000});await new Promise(resolve=>setTimeout(resolve,300*(attempt+1)));}
+    }
+  }
+  throw Error(last instanceof Error&&last.message.startsWith('prepared_official_')?last.message:'prepared_official_transport_failed');
+}
+// Pure existing normalization aliases; no IO or admission/publication authority.
+export {toParsedTpexFact as candidateParsedExchangeFinancialFact,financialFactInput as candidateFinancialFactInput};
