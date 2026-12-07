@@ -1,6 +1,6 @@
 ## 1. Foundation
 
-- [ ] 1.1 STOCK-501 Skeleton, policy file, data directory guard, shared formats, `npm run desk` and `npm run test:desk`
+- [x] 1.1 STOCK-501 Skeleton, policy file, data directory guard, shared formats, `npm run desk` and `npm run test:desk`
 - [ ] 1.2 STOCK-502 Full-market daily data and 250-day backfill (prices, institutional, margin, P/E, indices, limit prices, disposition/suspension), resumable and rate-limited
 
 ## 2. Market and launched scan
