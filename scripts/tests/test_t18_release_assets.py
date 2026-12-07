@@ -14,6 +14,11 @@ from deployment.staging.vnext.t17_keyfd import t18_release_assets as m
 
 
 class ReleaseAssetTests(unittest.TestCase):
+    def setUp(self):
+        # The verifier rejects group-writable assets, so fixtures cannot inherit
+        # a runner umask such as 0002.
+        self.addCleanup(os.umask,os.umask(0o022))
+
     def fixture(self,root):
         files={'app/server.js':b'/* PUBLIC_SYNTHETIC_NOT_NEXT_RUNTIME */',
                'app/node_modules/next/package.json':b'{"version":"16.3.4"}',
