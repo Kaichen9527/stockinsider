@@ -54,4 +54,22 @@ test('`npm run desk -- help` works end to end through the package script', () =>
   assert.match(result.stdout, /Commands:/u);
   assert.match(result.stdout, /doctor/u);
   assert.equal(result.stderr, '', 'no node warnings on stderr');
+
+  const unmounted = spawnSync('npm', ['run', '-s', 'desk', '--', 'doctor'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: { ...process.env, DESK_DATA_DIR: '/Volumes/NonExistentDeskQaVol/desk' },
+  });
+  assert.equal(unmounted.status, 1);
+  assert.match(unmounted.stderr, /desk_external_volume_not_mounted/u);
+
+  const inside = path.resolve(HERE, '..', '..', '..', '..', 'desk-cli-e2e-probe');
+  const blocked = spawnSync('npm', ['run', '-s', 'desk', '--', 'doctor'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    env: { ...process.env, DESK_DATA_DIR: inside },
+  });
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /desk_data_dir_inside_git_worktree/u);
+  assert.ok(!fs.existsSync(inside));
 });

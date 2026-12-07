@@ -114,6 +114,16 @@ test('relative paths and non-directories are rejected', () => {
   const file = path.join(root, 'plain.txt');
   fs.writeFileSync(file, 'x');
   assert.equal(codeOf(() => resolveDeskDataDir({ env: { DESK_DATA_DIR: file } })), 'desk_data_dir_not_a_directory');
+  assert.equal(codeOf(() => resolveDeskDataDir({ env: { DESK_DATA_DIR: path.join(file, 'desk') } })), 'desk_data_dir_not_a_directory');
+
+  const repo = tmp('fileinrepo');
+  execFileSync('git', ['init', '-q', repo]);
+  const repoFile = path.join(repo, 'tracked.txt');
+  fs.writeFileSync(repoFile, 'x');
+  assert.equal(
+    codeOf(() => resolveDeskDataDir({ env: { DESK_DATA_DIR: path.join(repoFile, 'desk') } })),
+    'desk_data_dir_inside_git_worktree',
+  );
 });
 
 test('resolveDeskPath keeps paths inside the data dir', () => {
@@ -135,5 +145,6 @@ test('writeDeskFile writes atomically under the data dir and refuses link escape
   const elsewhere = tmp('elsewhere');
   fs.symlinkSync(elsewhere, path.join(dir, 'linked'));
   assert.equal(codeOf(() => writeDeskFile(dir, 'linked/leak.txt', 'x')), 'desk_path_escapes_data_dir');
+  assert.equal(codeOf(() => writeDeskFile(dir, 'linked/nested/leak.txt', 'x')), 'desk_path_escapes_data_dir');
   assert.deepEqual(fs.readdirSync(elsewhere), []);
 });

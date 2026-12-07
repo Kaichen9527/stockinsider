@@ -113,12 +113,13 @@ export function resolveDeskDataDir(options: ResolveDeskDataDirOptions = {}): Des
     throw new DeskDataDirError('desk_data_dir_not_absolute', `${DESK_DATA_DIR_ENV} must be an absolute path (got "${raw}").`);
   }
   const requested = path.resolve(raw);
+  const resolvedVolumesRoot = path.resolve(volumesRoot);
 
   // External volume must be mounted: otherwise writes would silently hit the internal disk (or fail late).
-  if (isInside(requested, volumesRoot) && requested !== path.resolve(volumesRoot)) {
-    const volumeName = path.relative(volumesRoot, requested).split(path.sep)[0];
-    const volumeRoot = path.join(volumesRoot, volumeName);
-    if (!isVolumeMounted(volumeRoot, volumesRoot)) {
+  if (isInside(requested, resolvedVolumesRoot) && requested !== resolvedVolumesRoot) {
+    const volumeName = path.relative(resolvedVolumesRoot, requested).split(path.sep)[0];
+    const volumeRoot = path.join(resolvedVolumesRoot, volumeName);
+    if (!isVolumeMounted(volumeRoot, resolvedVolumesRoot)) {
       throw new DeskDataDirError(
         'desk_external_volume_not_mounted',
         `External volume "${volumeName}" is not mounted, so "${requested}" is unavailable. Mount the disk or set ${DESK_DATA_DIR_ENV}.`,
@@ -149,11 +150,13 @@ export function resolveDeskDataDir(options: ResolveDeskDataDirOptions = {}): Des
   const cwdTop = gitTopLevel(process.cwd());
   if (cwdTop) roots.add(cwdTop);
   for (const root of roots) if (isInside(resolved, root)) refuse(`which is inside the repository at "${root}"`);
-  const containing = gitTopLevel(existing);
+  const existingIsDir = fs.statSync(realExisting).isDirectory();
+  const gitProbeDir = existingIsDir ? realExisting : path.dirname(realExisting);
+  const containing = gitTopLevel(gitProbeDir);
   if (containing) refuse(`which is inside the git working tree at "${containing}"`);
 
-  if (fs.existsSync(resolved) && !fs.statSync(resolved).isDirectory()) {
-    throw new DeskDataDirError('desk_data_dir_not_a_directory', `"${resolved}" exists and is not a directory.`);
+  if (!existingIsDir) {
+    throw new DeskDataDirError('desk_data_dir_not_a_directory', `"${realExisting}" exists and is not a directory.`);
   }
   return resolved as DeskDataDir;
 }
@@ -181,9 +184,15 @@ export function resolveDeskPath(dataDir: DeskDataDir, ...segments: string[]): st
 export function writeDeskFile(dataDir: DeskDataDir, relativePath: string, content: string | Uint8Array): string {
   const target = resolveDeskPath(dataDir, relativePath);
   const parent = path.dirname(target);
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const realDataDir = fs.realpathSync(dataDir);
+  const { existing: existingParent } = nearestExisting(parent);
+  // A symlink inside the data dir must not redirect mkdir or the write elsewhere.
+  if (!isInside(fs.realpathSync(existingParent), realDataDir)) {
+    throw new DeskDataDirError('desk_path_escapes_data_dir', `"${relativePath}" resolves outside the data directory through a link.`);
+  }
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
-  // A symlink inside the data dir must not redirect the write elsewhere.
-  if (!isInside(fs.realpathSync(parent), fs.realpathSync(dataDir))) {
+  if (!isInside(fs.realpathSync(parent), realDataDir)) {
     throw new DeskDataDirError('desk_path_escapes_data_dir', `"${relativePath}" resolves outside the data directory through a link.`);
   }
   const temp = `${target}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;

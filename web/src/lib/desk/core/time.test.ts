@@ -55,6 +55,9 @@ test('month shift clamps to the target month length', () => {
   assert.equal(addCalendarMonths('2026-08-31', 6), '2027-02-28');
   assert.equal(addCalendarMonths('2026-12-07', 6), '2027-06-07');
   assert.equal(addCalendarMonths('2026-01-31', -2), '2025-11-30');
+  assert.throws(() => addCalendarMonths('2026-02-30', 1), /desk_date_invalid/u);
+  assert.throws(() => addCalendarMonths('bad', 1), /desk_date_invalid/u);
+  assert.throws(() => taipeiDate(Number.NaN), /desk_instant_invalid/u);
 });
 
 test('localTimeToMinutes', () => {

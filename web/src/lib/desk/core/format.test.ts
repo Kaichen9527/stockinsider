@@ -15,6 +15,8 @@ test('stableStringify rejects non-finite numbers instead of writing null', () =>
 test('fingerprint is order-independent and sensitive to values', () => {
   assert.equal(fingerprint({ a: 1, b: 2 }), fingerprint({ b: 2, a: 1 }));
   assert.notEqual(fingerprint({ a: 1 }), fingerprint({ a: 2 }));
+  assert.notEqual(fingerprint({ at: new Date('2026-12-07T00:00:00Z') }), fingerprint({ at: new Date('2026-12-08T00:00:00Z') }));
+  assert.throws(() => stableStringify({ at: new Date('invalid') }), /desk_non_finite_number/u);
   assert.match(fingerprint({}), /^[0-9a-f]{64}$/u);
 });
 

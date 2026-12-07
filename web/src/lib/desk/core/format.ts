@@ -11,6 +11,10 @@ export const DESK_SCHEMA_VERSION = 1;
 
 function sortValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortValue);
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) throw new Error('desk_non_finite_number');
+    return value.toISOString();
+  }
   if (value !== null && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(value as Record<string, unknown>).sort()) {

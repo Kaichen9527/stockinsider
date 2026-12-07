@@ -84,11 +84,12 @@ export function weekdayOf(date: IsoDate): number {
 
 /** Calendar-month shift, clamping the day to the target month's length. */
 export function addCalendarMonths(date: IsoDate, months: number): IsoDate {
+  assertIsoDate(date);
   if (!Number.isInteger(months)) throw new Error('desk_months_invalid');
   const [year, month, day] = date.split('-').map(Number);
   const index = year * 12 + (month - 1) + months;
   const targetYear = Math.floor(index / 12);
-  const targetMonth = index % 12;
+  const targetMonth = ((index % 12) + 12) % 12;
   const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
   return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
 }
