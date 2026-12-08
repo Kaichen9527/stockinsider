@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.1.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.2.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -85,6 +85,10 @@ const policy = {
     /** Hold-above-breakout: closes stay >= breakout price for sessions in [min, max] after the breakout. */
     holdMinSessions: 1,
     holdMaxSessions: 5,
+    /** Points of the hold-above-breakout component (same weight as the launch-radar rubric). */
+    holdScorePoints: 20,
+    /** A price re-base this large is a split / capital change, so earlier share volumes are re-based too. */
+    shareRebaseMinChangePct: 0.25,
     /** Overheated / wait markers. */
     overheatedAboveMa20Pct: 0.15,
     overheatedAboveBreakoutPct: 0.1,

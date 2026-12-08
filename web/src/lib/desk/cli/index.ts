@@ -25,6 +25,7 @@ import { INVESTANCHORS_SITE, type OpenInvestanchorsSession } from '../sources/in
 import { DEFAULT_PODCAST_IMPORT_DIR, createLocalPodcastTools, type PodcastLocalTools } from '../sources/podcast.ts';
 import { INVESTANCHORS_LOGIN_URL } from '../sources/investanchors-page.ts';
 import { runMarketRegime } from '../regime/run.ts';
+import { runLaunchedScan } from '../launched/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
 /** Browser seams; the defaults load Playwright lazily. */
@@ -216,6 +217,34 @@ const market: DeskCommand = {
   },
 };
 
+const LAUNCHED_USAGE = 'Usage: npm run desk -- launched [--date YYYY-MM-DD]';
+
+const launched: DeskCommand = {
+  name: 'launched',
+  summary: 'Scan stored data for launched stocks and update the watchlist (`launched [--date YYYY-MM-DD]`)',
+  plannedBy: null,
+  run(context) {
+    const [flag, value, ...rest] = context.args;
+    if (context.args.length && (flag !== '--date' || !isIsoDate(value) || rest.length)) {
+      context.stderr(LAUNCHED_USAGE);
+      return 2;
+    }
+    try {
+      const dataDir = ensureDeskDataDir({ env: context.env });
+      const result = runLaunchedScan({ dataDir, now: context.now, date: value });
+      const { document } = result;
+      const eligible = document.launched.filter((item) => item.top10Eligible).length;
+      context.stdout(`launched ${document.tradingDate}: scanned ${document.scanned}, launched ${document.launched.length} (Top 10 eligible ${eligible}), watchlist ${document.watchlist.length}, insufficient_history ${document.insufficientHistory.length}`);
+      for (const gap of document.gaps) context.stdout(`gap ${gap.dataset}: ${gap.reason}`);
+      context.stdout(`written: ${result.jsonPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk launched: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -227,6 +256,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   },
   planned('run', 'Run the daily funnel and write report.json / report.md', 'STOCK-513'),
   market,
+  launched,
   sources,
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),

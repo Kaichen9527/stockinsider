@@ -6,7 +6,7 @@
 ## 2. Market and launched scan
 
 - [x] 2.1 STOCK-503 Market exposure: normal / reduced / cash with per-factor readings and gaps
-- [ ] 2.2 STOCK-504 Launched scan (limit-up or volume breakout), hold-above-breakout scoring, overheated markers
+- [x] 2.2 STOCK-504 Launched scan (limit-up or volume breakout), hold-above-breakout scoring, overheated markers
 
 ## 3. Sources
 

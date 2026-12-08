@@ -19,6 +19,17 @@ The system SHALL scan all TWSE and TPEx common stocks daily and flag a stock as 
 - **WHEN** a stock is under disposition or suspended
 - **THEN** the system keeps it out of the Top 10 and lists it with the status
 
+### Requirement: Compare Prices on One Basis
+The system SHALL compare breakout highs and moving averages on the latest price basis, re-basing earlier bars when the official reference or limit prices of a session differ from the previous close, and SHALL judge limit-up closes on the unadjusted quote.
+
+#### Scenario: Ex-dividend or split day
+- **WHEN** a stock's official reference price differs from its previous close
+- **THEN** earlier bars are scaled to the new reference and the re-base is not read as a breakout or a fall
+
+#### Scenario: Unexplained jump
+- **WHEN** a close falls outside what the official limits allow
+- **THEN** earlier bars are not used and the stock records the jump date
+
 ### Requirement: Score Hold-Above-Breakout
 The system SHALL award the hold-above-breakout component when, within 1 to 5 sessions after a qualifying breakout, closes stay at or above the breakout price.
 
