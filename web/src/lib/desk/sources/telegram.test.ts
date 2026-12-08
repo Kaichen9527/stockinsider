@@ -157,3 +157,102 @@ test('a connector that throws becomes a health line and the next one still runs'
   ]);
   assert.deepEqual(lines.map((line) => [line.source, line.ok]), [['boom', false], ['fine', true]]);
 });
+
+// --- QA edge cases (synthetic fixtures only) ---
+
+const at = (html: string, iso: string) => html.replace(/datetime="[^"]+"/u, `datetime="${iso}"`);
+
+test('without an official stock master every channel is a health failure and no page is read', async () => {
+  const { context, requested } = harness();
+  const offline = (async (input: string) => {
+    requested.push(input);
+    return new Response('', { status: 502 });
+  }) as unknown as typeof fetch;
+  const health = await syncTelegram({ ...context, fetch: offline }, CHANNELS);
+  assert.deepEqual(health.map((line) => line.ok), [false, false, false]);
+  for (const line of health) assert.match(line.detail, /stock_master_unavailable: stock_master_TWSE_http_502/u);
+  assert.ok(requested.every((url) => url.includes('openapi')), 'no Telegram page is fetched without a master');
+  assert.equal(fs.existsSync(path.join(context.dataDir, 'sources/telegram/posts')), false);
+
+  // With a cached master from an earlier run, intake continues and says so.
+  await syncTelegram(context, [CHANNELS[0]]);
+  const withCache = await syncTelegram(
+    { ...context, fetch: (async (input: string) => (input.includes('openapi') ? new Response('', { status: 502 }) : context.fetch(input))) as typeof fetch },
+    [CHANNELS[0]],
+  );
+  assert.equal(withCache[0].ok, true);
+  assert.match(withCache[0].detail, /cached stock master of /u);
+});
+
+test('a forward whose origin is hidden or unreadable keeps no date and is never counted', async () => {
+  const hidden =
+    '<div class="tgme_widget_message_forwarded_from accent_color">Forwarded from&nbsp;<span class="tgme_widget_message_forwarded_from_name">隱藏來源</span></div>';
+  const broken =
+    '<div class="tgme_widget_message_forwarded_from accent_color">Forwarded from&nbsp;<a class="tgme_widget_message_forwarded_from_name" href="https://t.me/gone/9"><span dir="auto">消失來源</span></a></div>';
+  const { context } = harness({
+    'https://t.me/s/alpha': page(
+      message('alpha', 40, '2026-12-07', '合成轉貼：金像電(2368)示例', hidden),
+      message('alpha', 41, '2026-12-07', '合成轉貼：鴻海(2317)示例', broken),
+      message('alpha', 39, '2026-10-01', '合成舊文：台積電示例'),
+    ),
+  });
+  const health = await syncTelegram(context, [CHANNELS[0]]);
+  assert.equal(health[0].ok, true);
+  const byId = new Map(records(context.dataDir, 'alpha').map((record) => [record.id, record]));
+  assert.deepEqual(byId.get(40)!.repost, { kind: 'forward', of: '隱藏來源' });
+  assert.equal(byId.get(40)!.originalPublishedAt, null);
+  assert.equal(byId.get(41)!.originalPublishedAt, null, 'embed page 503 leaves the original date unknown');
+  assert.equal(readTelegramMentions(context.dataDir, '2026-12-08', [CHANNELS[0]]).size, 0);
+});
+
+test('in an old multi-stock post a dated catalyst counts only for the stocks of its paragraph', async () => {
+  const { context } = harness({
+    'https://t.me/s/alpha': page(
+      message('alpha', 50, '2026-09-01', '合成段落一：台積電(2330) 預計2027年2月量產示例<br/><br/>合成段落二：鴻海(2317)沒有日期'),
+    ),
+  });
+  await syncTelegram(context, [CHANNELS[0]]);
+  const record = records(context.dataDir, 'alpha')[0];
+  assert.deepEqual(record.symbols, ['2317', '2330']);
+  assert.deepEqual(record.catalysts.map((item) => [item.date, item.symbols]), [['2027-02-01', ['2330']]]);
+  assert.deepEqual([...readTelegramMentions(context.dataDir, '2026-12-08', [CHANNELS[0]]).keys()], ['2330']);
+});
+
+test('pagination that stops advancing is a health failure, not an endless loop', async () => {
+  const stuck = page(message('alpha', 30, '2026-12-05', '合成：台積電示例'));
+  const { context, requested } = harness({ 'https://t.me/s/alpha': stuck, 'https://t.me/s/alpha?before=30': stuck });
+  const health = await syncTelegram(context, [CHANNELS[0]]);
+  assert.equal(health[0].ok, false);
+  assert.match(health[0].detail, /pagination_not_advancing \(1 posts kept\)/u);
+  assert.equal(requested.filter((url) => url.startsWith('https://t.me/s/alpha')).length, 2);
+});
+
+test('#412 P1-2: the 30-day window is counted in Taipei calendar days from original publication', async () => {
+  const { context } = harness({
+    'https://t.me/s/alpha': page(
+      // 2026-11-08 00:30 Taipei: day 30 before 2026-12-08, still counts.
+      at(message('alpha', 61, '2026-11-07', '合成：金像電(2368)示例'), '2026-11-07T16:30:00+00:00'),
+      // 2026-11-07 23:30 Taipei: day 31, stale.
+      at(message('alpha', 60, '2026-11-07', '合成：鴻海(2317)示例'), '2026-11-07T15:30:00+00:00'),
+    ),
+  });
+  await syncTelegram(context, [CHANNELS[0]]);
+  assert.deepEqual([...readTelegramMentions(context.dataDir, '2026-12-08', [CHANNELS[0]]).keys()], ['2368']);
+});
+
+test('an ambiguous name is stored as unresolved and never assigned a symbol', async () => {
+  const { context } = harness({ 'https://t.me/s/alpha': page(message('alpha', 70, '2026-12-07', '合成：雙胞今天很熱')) });
+  const ambiguous = (async (input: string) =>
+    input.includes('openapi')
+      ? Response.json([
+          { 公司代號: '9991', 公司簡稱: '雙胞', SecuritiesCompanyCode: '9992', CompanyAbbreviation: '雙胞' },
+        ])
+      : context.fetch(input)) as typeof fetch;
+  await syncTelegram({ ...context, fetch: ambiguous }, [CHANNELS[0]]);
+  const record = records(context.dataDir, 'alpha')[0];
+  assert.deepEqual(record.symbols, []);
+  assert.deepEqual(record.unresolved, [
+    { token: '雙胞', reason: 'name_matches_multiple_companies', candidates: ['9991', '9992'] },
+  ]);
+  assert.equal(readTelegramMentions(context.dataDir, '2026-12-08', [CHANNELS[0]]).size, 0);
+});
