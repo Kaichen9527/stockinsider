@@ -30,4 +30,4 @@ npm run desk -- launched [--date YYYY-MM-DD]
 
 ## 和 `vnext/launch-patterns.ts` 的關係
 
-該模組會連帶載入 `opportunity-v3`，依 design.md 的規定把算術放在 desk 內，由 `launched/parity.test.ts` 對照。對照測試需要先跑 `node web/scripts/sync-official-authority.mjs`，否則會 skip。ATR 直接用 `technical-indicator-adapter.ts` 的 `wilderAtr`。
+該模組會連帶載入 `opportunity-v3`，依 design.md 的規定把算術放在 desk 內，由 `launched/parity.test.ts` 對照。`npm run test:desk` 會先跑 `node web/scripts/sync-official-authority.mjs` 產生對照所需的官方模組，對照測試因此不會被 skip。ATR 直接用 `technical-indicator-adapter.ts` 的 `wilderAtr`。
