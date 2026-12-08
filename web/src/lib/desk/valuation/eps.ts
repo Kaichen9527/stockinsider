@@ -245,7 +245,9 @@ export function judgeSourceRows(
  */
 export function preferredSourceRow(rows: readonly SourceEstimateRow[], asOf: IsoDate, policy = DESK_POLICY.valuation): SourceEstimateRow | null {
   const target = String(forwardFiscalYear(asOf, policy));
-  const rank = (row: SourceEstimateRow) => (row.basis === 'fiscal_year' && row.period === target ? 0 : row.basis === 'next_four_quarters' ? 1 : 2);
+  // `2027` and `2027-01-01..2027-12-31` are the same fiscal year.
+  const isTargetYear = (row: SourceEstimateRow) => row.basis === 'fiscal_year' && (row.period === target || row.period === `${target}-01-01..${target}-12-31`);
+  const rank = (row: SourceEstimateRow) => (isTargetYear(row) ? 0 : row.basis === 'next_four_quarters' ? 1 : 2);
   const usable = rows.filter((row) => row.usable);
   usable.sort((a, b) => rank(a) - rank(b) || (b.publishedDate ?? '').localeCompare(a.publishedDate ?? '') || (a.period ?? '').localeCompare(b.period ?? ''));
   return usable[0] ?? null;
