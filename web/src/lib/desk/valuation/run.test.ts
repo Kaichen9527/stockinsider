@@ -184,3 +184,31 @@ test('a short stored history is reported as a gap with the command that fills it
   assert.equal(document.promoted.length, 0);
   assert.ok(document.momentumOnly.every((item) => ['insufficient_pe_history', 'non_positive_eps', 'trailing_eps_unstable'].includes(item.nullReason!)));
 });
+
+test('the prior print skips a newer closed day, gap file or incomplete valuation in the window', () => {
+  const dataDir = tempDataDir();
+  seed(dataDir);
+  const closed = (dataset: DailyDataset, board: MarketBoard, date: string, status: 'no_session' | 'gap'): MarketDoc =>
+    ({ ...doc(dataset, board, date, []), status, gap: { reason: status === 'no_session' ? 'typhoon_closure' : 'official_no_data', detail: null, tries: 1, firstSeenAt: 'x' } });
+  // Newer than the complete 2025-12-05 print, all inside the 10-day window before 2025-12-07.
+  writeMarketDoc(dataDir, dailyPath('prices', 'TWSE', '2025-12-07'), closed('prices', 'TWSE', '2025-12-07', 'no_session'));
+  writeMarketDoc(dataDir, dailyPath('valuation', 'TWSE', '2025-12-07'), closed('valuation', 'TWSE', '2025-12-07', 'no_session'));
+  writeMarketDoc(dataDir, dailyPath('prices', 'TWSE', '2025-12-06'), doc('prices', 'TWSE', '2025-12-06',
+    ['1111', '6666'].map((symbol) => ({ symbol, name: symbol, open: 1, high: 1, low: 1, close: 1, volume: 1, turnover: 1, trades: 1, noTrade: false }))));
+  writeMarketDoc(dataDir, dailyPath('valuation', 'TWSE', '2025-12-06'), closed('valuation', 'TWSE', '2025-12-06', 'gap'));
+  writeMarketDoc(dataDir, dailyPath('prices', 'TPEx', '2025-12-07'), closed('prices', 'TPEx', '2025-12-07', 'gap'));
+  const { document } = runValuation({ dataDir, now });
+  assert.equal(document.gaps.some((item) => item.dataset.startsWith('prior_print/')), false);
+  assert.deepEqual(document.promoted.find((item) => item.symbol === '1111')!.trailingCheck, { priorDate: '2025-12-05', priorEps: 6.6667, change: -0.0625, verdict: 'stable' });
+  assert.equal(document.momentumOnly.find((item) => item.symbol === '6666')!.nullReason, 'trailing_eps_unstable');
+  assert.equal(document.momentumOnly.find((item) => item.symbol === '4444')!.trailingCheck?.priorDate, '2025-12-05');
+});
+
+test('no complete prior print inside the window is a board gap, not a guess', () => {
+  const dataDir = tempDataDir();
+  seed(dataDir);
+  fs.rmSync(path.join(dataDir, 'market', 'daily', 'valuation', 'TWSE', '2025', '2025-12-05.json'));
+  const { document } = runValuation({ dataDir, now });
+  assert.ok(document.gaps.some((item) => item.dataset === 'prior_print/TWSE'));
+  assert.equal(document.gaps.some((item) => item.dataset === 'prior_print/TPEx'), false);
+});

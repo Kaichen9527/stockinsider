@@ -13,7 +13,7 @@ import { resolveDeskPath, writeDeskFile, type DeskDataDir } from '../core/data-d
 import { createDocumentMeta, serializeDeskDocument } from '../core/format.ts';
 import { loadDailyDoc, loadMarketCalendar } from '../core/market/read.ts';
 import { dailyPath, listDailyDocs, peekMarketDoc } from '../core/market/store.ts';
-import { MARKET_BOARDS, type PriceRow, type ValuationRow } from '../core/market/types.ts';
+import { MARKET_BOARDS, type MarketDoc, type PriceRow, type ValuationRow } from '../core/market/types.ts';
 import { DESK_POLICY } from '../core/policy.ts';
 import { addCalendarDays, addCalendarMonths, assertIsoDate, isIsoDate, type IsoDate } from '../core/time.ts';
 import type { DataGap, DeskDocumentMeta, LaunchTrigger, MarketBoard, Symbol4 } from '../core/types.ts';
@@ -165,12 +165,25 @@ export function runValuation(options: ValuationRunOptions) {
   // Official close and P/E about a year earlier, for the trailing-EPS stability check.
   const priorTarget = addCalendarMonths(asOf, -DESK_POLICY.valuation.trailingEpsCompareMonths);
   const prior = new Map<Symbol4, PriorPrint>();
+  const priorFloor = addCalendarDays(priorTarget, -DESK_POLICY.valuation.trailingEpsCompareToleranceDays);
   for (const board of MARKET_BOARDS) {
-    const date = listDailyDocs(dataDir, 'prices', board).find(
-      (day) => day <= priorTarget && day >= addCalendarDays(priorTarget, -DESK_POLICY.valuation.trailingEpsCompareToleranceDays),
-    );
-    const prices = date ? loadDailyDoc<PriceRow>(dataDir, 'prices', board, date) : null;
-    const valuations = date ? loadDailyDoc<ValuationRow>(dataDir, 'valuation', board, date) : null;
+    // Closest stored day (newest first) whose prices AND valuation are both complete: a closed
+    // day (no_session), a gap file or a missing valuation document is skipped, not fatal.
+    let date: IsoDate | null = null;
+    let prices: MarketDoc<PriceRow> | null = null;
+    let valuations: MarketDoc<ValuationRow> | null = null;
+    for (const day of listDailyDocs(dataDir, 'prices', board)) {
+      if (day > priorTarget) continue;
+      if (day < priorFloor) break;
+      const dayPrices = loadDailyDoc<PriceRow>(dataDir, 'prices', board, day);
+      if (dayPrices?.status !== 'complete') continue;
+      const dayValuations = loadDailyDoc<ValuationRow>(dataDir, 'valuation', board, day);
+      if (dayValuations?.status !== 'complete') continue;
+      date = day;
+      prices = dayPrices;
+      valuations = dayValuations;
+      break;
+    }
     if (!date || prices?.status !== 'complete' || valuations?.status !== 'complete') {
       gaps.push({ dataset: `prior_print/${board}`, reason: `no complete prices+valuation within ${DESK_POLICY.valuation.trailingEpsCompareToleranceDays} days before ${priorTarget}; trailing EPS cannot be checked` });
       continue;
