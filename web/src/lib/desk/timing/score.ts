@@ -197,7 +197,10 @@ function marginChange(margin: readonly MarginSession[], days: number, unavailabl
     const missing = [start, end].filter((row) => !finite(row.marginBalance)).map((row) => row.date);
     return { gap: gap('margin', `margin balance missing on ${missing.join(', ')}`) };
   }
-  const change = start.marginBalance === 0 ? (end.marginBalance === 0 ? 0 : Number.POSITIVE_INFINITY) : end.marginBalance / start.marginBalance - 1;
+  // (end - start) / start, not end / start - 1: on integer lots the quotient is the
+  // correctly rounded ratio, so exactly +10% equals the policy's 0.1 (1100 / 1000 - 1
+  // would be 0.10000000000000009 and fall out of the partial band).
+  const change = start.marginBalance === 0 ? (end.marginBalance === 0 ? 0 : Number.POSITIVE_INFINITY) : (end.marginBalance - start.marginBalance) / start.marginBalance;
   return { change, start: start.marginBalance, end: end.marginBalance, from: start.date };
 }
 
