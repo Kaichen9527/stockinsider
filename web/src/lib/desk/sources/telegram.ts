@@ -15,6 +15,7 @@ import { resolveDeskPath, writeDeskFile, type DeskDataDir } from '../core/data-d
 import { serializeDeskDocument } from '../core/format.ts';
 import type { DeskLoginStateDir } from '../core/login-state.ts';
 import type { InvestanchorsSession } from './investanchors.ts';
+import type { PodcastLocalTools } from './podcast.ts';
 import { DESK_POLICY } from '../core/policy.ts';
 import { addCalendarDays, taipeiDate, taipeiInstant, taipeiTimestamp, type IsoDate } from '../core/time.ts';
 import type { SourceHealthLine, SourceMention } from '../core/types.ts';
@@ -66,6 +67,10 @@ export interface SourceContext {
   loginStateDir?: DeskLoginStateDir;
   /** Opens the logged-in 定錨 browser profile (Playwright by default). */
   openInvestanchorsSession?: (profileDir: string) => Promise<InvestanchorsSession>;
+  /** Local mlx-whisper transcription and Simplified-to-Traditional conversion (podcasts). */
+  podcastTools?: PodcastLocalTools;
+  /** Folder holding episodes transcribed before the podcast connector existed. */
+  podcastImportDir?: string | null;
 }
 
 const postsPath = (channel: string) => `sources/telegram/posts/${channel}.json`;

@@ -17,6 +17,7 @@ import {
 } from '../core/login-state.ts';
 import { SOURCE_CONNECTORS, runSourceSync } from '../sources/index.ts';
 import { INVESTANCHORS_SITE, type OpenInvestanchorsSession } from '../sources/investanchors.ts';
+import { DEFAULT_PODCAST_IMPORT_DIR, createLocalPodcastTools, type PodcastLocalTools } from '../sources/podcast.ts';
 import { INVESTANCHORS_LOGIN_URL } from '../sources/investanchors-page.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
@@ -40,6 +41,8 @@ export interface DeskCommandContext {
   stderr: (line: string) => void;
   fetch: typeof fetch;
   browser: DeskBrowserAdapter;
+  /** Local transcription seam; defaults to mlx-whisper + OpenCC on the external disk. */
+  podcastTools?: PodcastLocalTools;
 }
 
 export interface DeskCommand {
@@ -138,7 +141,7 @@ const login: DeskCommand = {
 
 const sources: DeskCommand = {
   name: 'sources',
-  summary: 'Sync sources (`sources [telegram] [investanchors]`); PTT is not connected yet',
+  summary: 'Sync sources (`sources [telegram] [investanchors] [podcast]`); PTT is not connected yet',
   plannedBy: null,
   async run(context) {
     const wanted = context.args.length ? context.args : SOURCE_CONNECTORS.map((connector) => connector.id);
@@ -157,7 +160,15 @@ const sources: DeskCommand = {
     }
     const loginStateDir = wanted.includes(INVESTANCHORS_SITE) ? (loginStateDirOrReport(context) ?? undefined) : undefined;
     const lines = await runSourceSync(
-      { dataDir, fetch: context.fetch, now: context.now, loginStateDir, openInvestanchorsSession: context.browser.openSession },
+      {
+        dataDir,
+        fetch: context.fetch,
+        now: context.now,
+        loginStateDir,
+        openInvestanchorsSession: context.browser.openSession,
+        podcastTools: context.podcastTools ?? createLocalPodcastTools(context.env),
+        podcastImportDir: context.env.DESK_PODCAST_IMPORT_DIR?.trim() || DEFAULT_PODCAST_IMPORT_DIR,
+      },
       SOURCE_CONNECTORS.filter((connector) => wanted.includes(connector.id)),
     );
     for (const line of lines) context.stdout(`${line.ok ? 'ok  ' : 'FAIL'} ${line.source}  ${line.detail}`);
@@ -207,6 +218,7 @@ export async function runDeskCli(
     stderr: overrides.stderr ?? ((line) => console.error(line)),
     fetch: overrides.fetch ?? fetch,
     browser: overrides.browser ?? playwrightAdapter,
+    podcastTools: overrides.podcastTools,
   };
   const [name, ...args] = argv;
   if (!name || name === '--help' || name === '-h') return runHelp(context);

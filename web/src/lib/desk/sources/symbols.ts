@@ -14,7 +14,8 @@ export type UnresolvedReason =
   | 'crosses_word_boundary'
   | 'name_code_conflict'
   | 'year_like_number'
-  | 'numeric_context';
+  | 'numeric_context'
+  | 'bare_number';
 
 export interface UnresolvedMention {
   token: string;
@@ -50,7 +51,9 @@ const COMMON_WORD_NAMES: ReadonlySet<string> = new Set(
     '精確 公準 單井 長盛 位速 利機 熱映 中天 聯合 光明 金雨 大恭 雙美 合一 力士 辣椒 數字 天剛 士開 世界 青雲 能率 新門 雙喜 陸海 ' +
     '中連 全家 上奇 久正 橘子 互動 是方 宏觀 安心 大樹 上洋 民盛 德勝 網家 星雲 霹靂 花王 時報 大田 北基 明安 關中 有益 惠普 森田 ' +
     '大中 大立 長廣 上品 穩得 精金 立德 中工 中環 新產 台產 高技 先益 勝一 安可 邦特 優盛 實威 聚和 信實 勤美 利勤 如興 年興 宜進 ' +
-    '大宇 中福 三商 農林 台灣大 材料 再生 世紀 動力 大地 大略 美食 紅木 強生 志強 光罩 力新').split(' '),
+    '大宇 中福 三商 農林 台灣大 材料 再生 世紀 動力 大地 大略 美食 紅木 強生 志強 光罩 力新 ' +
+    // Heard in podcast transcripts as ordinary words (`國產的晶片`, `藍天變綠地`).
+    '國產 藍天').split(' '),
 );
 
 /** Names the word segmenter often glues to a neighbour but that are not ordinary phrases. */
@@ -141,7 +144,16 @@ function adjacentToOwnName(text: string, start: number, symbol: string, index: S
   return (index.surfacesBySymbol.get(symbol) ?? []).some((name) => before.endsWith(name) || after.startsWith(name));
 }
 
-export function extractStockMentions(input: string, index: SymbolIndex): ExtractedMentions {
+export interface ExtractOptions {
+  /**
+   * Accept a four-digit code only with a marker, parentheses or its own name next
+   * to it. Speech transcripts are full of bare numbers (prices, counts, index
+   * levels), so a lone number there is not read as a stock code.
+   */
+  explicitCodesOnly?: boolean;
+}
+
+export function extractStockMentions(input: string, index: SymbolIndex, options: ExtractOptions = {}): ExtractedMentions {
   const text = stripUrls(input.normalize('NFKC'));
   const symbols = new Set<string>();
   const unresolved = new Map<string, UnresolvedMention>();
@@ -177,6 +189,8 @@ export function extractStockMentions(input: string, index: SymbolIndex): Extract
       reject(code, 'year_like_number', [code]);
     } else if (/00$/u.test(code) || NUMBER_BEFORE.test(before) || NUMBER_AFTER.test(after)) {
       reject(code, 'numeric_context', [code]);
+    } else if (options.explicitCodesOnly) {
+      reject(code, 'bare_number', [code]);
     } else {
       symbols.add(code);
     }

@@ -46,3 +46,30 @@ The system SHALL refuse to run when the private data directory resolves inside t
 #### Scenario: Data directory inside the repository
 - **WHEN** `DESK_DATA_DIR` resolves inside the repository
 - **THEN** the command exits with an error and writes nothing
+
+### Requirement: Read Podcast Transcripts Locally (STOCK-520)
+The system SHALL read 股癌 (Gooaye) first; 投資癮 and 財報狗 SHALL stay registered but disabled until the owner reviews the 股癌 results. Audio SHALL be transcribed only on the owner's Mac with the local mlx-whisper model, with no paid API, at most three new episodes per run, newest first, limited to the look-back window. Transcript text SHALL be stored only under the private data directory and the downloaded audio SHALL be deleted after transcription, keeping its SHA-256.
+
+#### Scenario: Episode already transcribed on the external disk
+- **WHEN** `<show>-ep<N>-transcript.private.json` and a receipt naming the same feed URL and audio SHA-256 exist in the import folder (default: the 2026-11-25 source-replay folder, which holds 股癌 EP717 with 2,348 segments)
+- **THEN** the system imports it for the feed episode with the same number, records the source file hash and does not transcribe the episode again
+
+#### Scenario: Receipt does not match
+- **WHEN** the receipt is missing or names another feed or audio hash
+- **THEN** the transcript is not imported and the show's health line reports the reason
+
+#### Scenario: Simplified transcript
+- **WHEN** a transcript (imported or new) is in Simplified Chinese
+- **THEN** every segment is converted to Taiwan Traditional (OpenCC `s2twp`) before stock matching, and the stored transcript is the converted text
+
+#### Scenario: Stocks and spoken time codes
+- **WHEN** an episode transcript is stored
+- **THEN** the system records, without transcript text, each stock found by the deterministic extractor with its first spoken range, number of segments and up to ten merged ranges; a four-digit number counts as a code only with a marker, parentheses or its own name next to it, and other bare numbers are recorded as unresolved `bare_number`
+
+#### Scenario: Mention freshness and locator
+- **WHEN** podcast mentions are read for an as-of day
+- **THEN** each counts under the 30-day rule from the episode's publication time, and its link carries the first spoken second as `#t=<seconds>`
+
+#### Scenario: Transcription or feed failure
+- **WHEN** the feed, the audio download, the local runtime or the transcript validation fails
+- **THEN** the system records a source-health failure with the reason, deletes any downloaded audio, and continues with the remaining episodes and sources

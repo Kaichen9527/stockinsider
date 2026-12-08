@@ -1,11 +1,12 @@
 /**
- * Source registry: later cards (PTT, 定錨) add one connector here. A failing
+ * Source registry: later cards (PTT, 定錨, Podcast) add one connector here. A failing
  * connector becomes a source-health failure and never stops the others.
  */
 import { resolveDeskPath } from '../core/data-dir.ts';
 import { taipeiTimestamp } from '../core/time.ts';
 import type { SourceHealthLine } from '../core/types.ts';
 import { INVESTANCHORS_SITE, syncInvestanchors } from './investanchors.ts';
+import { syncPodcasts } from './podcast.ts';
 import { syncTelegram, type SourceContext } from './telegram.ts';
 
 export interface SourceConnector {
@@ -35,6 +36,7 @@ async function investanchorsConnector(context: SourceContext): Promise<SourceHea
 export const SOURCE_CONNECTORS: readonly SourceConnector[] = [
   { id: 'telegram', sync: (context) => syncTelegram(context) },
   { id: INVESTANCHORS_SITE, sync: investanchorsConnector },
+  { id: 'podcast', sync: (context) => syncPodcasts(context) },
 ];
 
 export async function runSourceSync(

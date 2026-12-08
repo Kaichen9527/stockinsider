@@ -16,7 +16,7 @@
 - [ ] 3.4 STOCK-508 Real 定錨 login, valuation-method write-up, valuation worksheet template (owner step)
 - [ ] 3.5 STOCK-509 研究: 股市爆料同學會 access paths
 - [x] 3.6 STOCK-510 研究: 麻紗宅在家 content paths
-- [ ] 3.7 STOCK-520 Podcast transcripts (local transcription; last)
+- [x] 3.7 STOCK-520 Podcast transcripts (local transcription; last) — 股癌 only; 投資癮 / 財報狗 registered, off until owner review
 
 ## 4. Valuation and timing
 
