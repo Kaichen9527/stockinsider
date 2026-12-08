@@ -1,5 +1,5 @@
 /**
- * Test double for the TWSE / TPEx / FinMind endpoints, built from trimmed real
+ * Test double for the TWSE / TPEx / MOPS / FinMind endpoints, built from trimmed real
  * responses in this directory (captured 2026-12-08; daily tables are session 2026-12-04, index months run through 2026-12-07).
  * Each request is answered for the date in its URL, so multi-day runs can be
  * exercised offline.
@@ -33,6 +33,14 @@ function tpexFor(name: string, date: string) {
   const payload = fixture<{ tables: Array<Record<string, unknown>> }>(name);
   for (const table of payload.tables) if ('date' in table) table.date = roc(date);
   return payload;
+}
+
+/** MOPS monthly revenue CSV (header and quoting as published). */
+export function mopsRevenueCsv(rocYear: string, month: string, rows: Array<[symbol: string, yoyPct: string]>): string {
+  const header = '出表日期,資料年月,公司代號,公司名稱,產業別,營業收入-當月營收,營業收入-上月營收,營業收入-去年當月營收,營業收入-上月比較增減(%),營業收入-去年同月增減(%),累計營業收入-當月累計營收,累計營業收入-去年累計營收,累計營業收入-前期比較增減(%),備註';
+  const line = ([symbol, yoy]: [string, string]) =>
+    ['115/12/09', `${rocYear}/${month}`, symbol, '公司', '其他', '16357176', '1', '1', '1', yoy, '1', '1', '1', '說明, 含逗號與""引號""\n與換行'].map((cell) => `"${cell}"`).join(',');
+  return `\uFEFF${header}\n${rows.map(line).join('\n')}\n`;
 }
 
 /** Weekday rows of a month up to `through`, skipping `closed`. */
@@ -73,6 +81,8 @@ export function createFakeExchange(options: { indexThrough: string; closed?: Ite
     const q = url.searchParams;
     const twseDate = q.get('date') ? isoFromCompact(q.get('date')!) : '';
     const tpexDate = q.get('date') ? q.get('date')!.replace(/\//gu, '-') : '';
+    const revenue = /\/t21sc03_(\d+)_(\d+)\.csv$/u.exec(p);
+    if (revenue) return new Response(mopsRevenueCsv(revenue[1], revenue[2], [['1101', '17.828'], ['2330', '']]), { headers: { 'content-type': 'text/plain' } });
     if (p.endsWith('/holidaySchedule')) return fixture('twse-holiday-2026');
     if (url.hostname === 'www.twse.com.tw' && closed.has(twseDate) && !p.includes('MI_5MINS_HIST')) return fixture('twse-no-data');
     if (url.hostname === 'www.tpex.org.tw' && closed.has(tpexDate)) {

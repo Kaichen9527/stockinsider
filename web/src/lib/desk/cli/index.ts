@@ -28,6 +28,7 @@ import { runMarketRegime } from '../regime/run.ts';
 import { runLaunchedScan } from '../launched/run.ts';
 import { runValuation } from '../valuation/run.ts';
 import { runTiming } from '../timing/run.ts';
+import { runCheapValue } from '../cheap-value/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
 /** Browser seams; the defaults load Playwright lazily. */
@@ -310,6 +311,34 @@ const timing: DeskCommand = {
   },
 };
 
+const CHEAP_VALUE_USAGE = 'Usage: npm run desk -- cheap-value [--date YYYY-MM-DD]';
+
+const cheapValue: DeskCommand = {
+  name: 'cheap-value',
+  summary: 'Cheap-value list (low P/E vs own history and market; no launch required) (`cheap-value [--date YYYY-MM-DD]`)',
+  plannedBy: null,
+  run(context) {
+    const [flag, value, ...rest] = context.args;
+    if (context.args.length && (flag !== '--date' || !isIsoDate(value) || rest.length)) {
+      context.stderr(CHEAP_VALUE_USAGE);
+      return 2;
+    }
+    try {
+      const dataDir = ensureDeskDataDir({ env: context.env });
+      const { document, jsonPath } = runCheapValue({ dataDir, now: context.now, date: value });
+      context.stdout(`cheap-value ${document.tradingDate}: scanned ${document.scanned}, listed ${document.list.length}, market median P/E ${document.marketMedianPe ?? 'missing'}`);
+      for (const item of document.list) context.stdout(`${item.symbol} ${item.name} P/E ${item.pe}${item.launched === false ? ' (not launched)' : item.launched ? ' (launched)' : ''}`);
+      for (const [reason, count] of Object.entries(document.excludedCounts)) context.stdout(`excluded ${count}: ${reason}`);
+      for (const gap of document.gaps) context.stdout(`gap ${gap.dataset}: ${gap.reason}`);
+      context.stdout(`written: ${jsonPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk cheap-value: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -324,6 +353,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   launched,
   valuation,
   timing,
+  cheapValue,
   sources,
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),

@@ -83,8 +83,13 @@ export function peBandFrom(observations: readonly PeObservation[], policy = DESK
  * the `peHistoryMonths` calendar months ending at `asOf`. Both boards are read,
  * so a stock that moved from TPEx to TWSE keeps its history.
  */
-export function loadPeHistory(dataDir: DeskDataDir, asOf: IsoDate, symbols: ReadonlySet<Symbol4>): Map<Symbol4, PeHistory> {
-  const firstMonth = addCalendarMonths(`${asOf.slice(0, 7)}-01`, -(DESK_POLICY.valuation.peHistoryMonths - 1)).slice(0, 7);
+export function loadPeHistory(
+  dataDir: DeskDataDir,
+  asOf: IsoDate,
+  symbols: ReadonlySet<Symbol4>,
+  months: number = DESK_POLICY.valuation.peHistoryMonths,
+): Map<Symbol4, PeHistory> {
+  const firstMonth = addCalendarMonths(`${asOf.slice(0, 7)}-01`, -(months - 1)).slice(0, 7);
   const out = new Map<Symbol4, PeHistory>([...symbols].map((symbol) => [symbol, { observations: [], blankMonths: 0 }]));
   const byMonth = new Map<string, Map<Symbol4, { row: ValuationRow; date: IsoDate }>>();
   for (const board of MARKET_BOARDS as readonly MarketBoard[]) {

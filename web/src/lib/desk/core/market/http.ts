@@ -51,7 +51,7 @@ export interface JsonOutcome {
 
 export const DEFAULT_HTTP_OPTIONS = {
   defaultMinIntervalMs: 3_000,
-  minIntervalMs: { 'www.twse.com.tw': 3_200, 'www.tpex.org.tw': 2_200, 'openapi.twse.com.tw': 2_000, 'api.finmindtrade.com': 4_000 },
+  minIntervalMs: { 'www.twse.com.tw': 3_200, 'www.tpex.org.tw': 2_200, 'openapi.twse.com.tw': 2_000, 'mopsov.twse.com.tw': 3_200, 'api.finmindtrade.com': 4_000 },
   timeoutMs: 25_000,
   maxBodyBytes: 8_000_000,
   retryDelaysMs: [5_000, 30_000],
@@ -123,7 +123,7 @@ export class DeskHttp {
     };
   }
 
-  private async once(url: string, headers: Record<string, string>): Promise<Omit<JsonOutcome, 'tries'>> {
+  private async once(url: string, headers: Record<string, string>, format: 'json' | 'text'): Promise<Omit<JsonOutcome, 'tries'>> {
     const host = new URL(url).hostname;
     const done = await this.pace(host);
     this.requestCount += 1;
@@ -133,7 +133,7 @@ export class DeskHttp {
       try {
         const fetchImpl = this.options.fetchImpl ?? fetch;
         const response = await fetchImpl(url, {
-          headers: { Accept: 'application/json', 'User-Agent': this.options.userAgent, ...headers },
+          headers: { Accept: format === 'json' ? 'application/json' : 'text/csv, text/plain', 'User-Agent': this.options.userAgent, ...headers },
           signal: AbortSignal.timeout(this.options.timeoutMs),
           redirect: 'follow',
         });
@@ -164,7 +164,7 @@ export class DeskHttp {
       }
       let payload: unknown;
       try {
-        payload = JSON.parse(text);
+        payload = format === 'json' ? JSON.parse(text) : text;
       } catch {
         return { terminal: status >= 400 ? 'http_error' : 'schema_invalid', url, httpStatus: status, payload: null, sha256, bytes, detail: 'not json' };
       }
@@ -184,11 +184,20 @@ export class DeskHttp {
    * into the outcome. A 4xx other than 403/429 is not retried.
    */
   async getJson(url: string, headers: Record<string, string> = {}): Promise<JsonOutcome> {
+    return this.get(url, headers, 'json');
+  }
+
+  /** Same pacing and retries for a plain-text body (CSV); `payload` is the string. HTML pages are `blocked`. */
+  async getText(url: string): Promise<JsonOutcome> {
+    return this.get(url, {}, 'text');
+  }
+
+  private async get(url: string, headers: Record<string, string>, format: 'json' | 'text'): Promise<JsonOutcome> {
     let last: Omit<JsonOutcome, 'tries'> | null = null;
     const delays = this.options.retryDelaysMs;
     for (let attempt = 0; attempt <= delays.length; attempt += 1) {
       if (attempt > 0) await this.options.sleep(delays[attempt - 1]);
-      last = await this.once(url, headers);
+      last = await this.once(url, headers, format);
       const retryable =
         last.terminal === 'network_error' ||
         last.terminal === 'timeout' ||

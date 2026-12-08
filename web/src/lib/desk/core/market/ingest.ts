@@ -25,6 +25,7 @@ import {
   deriveTpexLimitsFromPriorQuotes,
   monthBounds,
   officialUrl,
+  parseMopsRevenue,
   parseTpexDisposition,
   parseTpexIndexMonth,
   parseTpexInstitutional,
@@ -42,6 +43,7 @@ import {
   parseTwseSuspension,
   parseTwseValuation,
 } from './official-sources.ts';
+import { DESK_POLICY } from '../policy.ts';
 import { calendarPath, dailyPath, listDailyDocs, monthlyPath, peekMarketDoc, readMarketDoc, runReportPath, writeMarketDoc, type MarketDocPeek } from './store.ts';
 import {
   DAILY_DATASETS,
@@ -112,7 +114,8 @@ export interface IngestReport {
   notes: string[];
 }
 
-type Lane = 'www.twse.com.tw' | 'www.tpex.org.tw';
+type Lane = 'www.twse.com.tw' | 'www.tpex.org.tw' | 'mopsov.twse.com.tw';
+const REVENUE_LANE: Lane = 'mopsov.twse.com.tw';
 interface Task {
   lane: Lane;
   key: string;
@@ -641,6 +644,61 @@ export class MarketIngest {
     return 'gap';
   }
 
+  // ------------------------------------------------------------ monthly revenue
+
+  /**
+   * One MOPS summary per board and revenue month. The file grows until the filing
+   * day of the following month, so a copy fetched on or before that day is
+   * refreshed (at most once per Taipei day). `coversThrough` = day it was read.
+   */
+  private async revenue(board: MarketBoard, month: string): Promise<TaskOutcome> {
+    const rel = monthlyPath('revenue', board, month);
+    const existing = readMarketDoc(this.dataDir, rel);
+    const today = taipeiDate(this.now());
+    const filingDay = `${addCalendarMonths(`${month}-01`, 1).slice(0, 7)}-${String(DESK_POLICY.cheapValue.revenueFilingDay).padStart(2, '0')}`;
+    const through = existing?.status === 'complete' ? existing.coversThrough ?? '' : '';
+    if (through > filingDay || through >= today || (existing?.status === 'gap' && this.options.retryGaps === false)) {
+      this.count('revenue', board, 'skipped');
+      return 'skipped';
+    }
+    if (this.stoppedLanes.has(REVENUE_LANE)) {
+      this.count('revenue', board, 'deferred');
+      return 'deferred';
+    }
+    this.reserveBudget();
+    const outcome = await this.http.getText(officialUrl.mopsRevenue(board, month));
+    this.noteLane(REVENUE_LANE, outcome);
+    const parsed = outcome.terminal === 'complete' ? parseMopsRevenue(outcome.payload as string, month) : null;
+    const base = this.baseDoc('revenue', board, month, today);
+    if (parsed?.kind === 'rows') {
+      writeMarketDoc(this.dataDir, rel, {
+        ...base,
+        provider: 'mops',
+        authority: 'official_primary',
+        sourceUrl: outcome.url,
+        responseSha256: outcome.sha256,
+        responseBytes: outcome.bytes,
+        status: 'complete',
+        rows: parsed.rows,
+        rowCount: parsed.rows.length,
+        coversThrough: today,
+        attempts: [this.attempt('mops', outcome, 'complete')],
+      });
+      this.count('revenue', board, 'complete');
+      return 'complete';
+    }
+    const reason = parsed ? parsed.kind : outcome.terminal;
+    const detail = parsed && 'detail' in parsed ? parsed.detail : outcome.detail;
+    if (existing?.status === 'complete') {
+      this.notes.push(`revenue ${board} ${month}: refresh failed (${reason}); kept the copy read on ${existing.coversThrough}.`);
+    } else {
+      writeMarketDoc(this.dataDir, rel, this.gapDoc(base, existing, 'gap', `official_${reason}`, detail, [this.attempt('mops', outcome, reason as AttemptTerminal, detail)]));
+    }
+    this.count('revenue', board, 'gap');
+    this.recordGap('revenue', board, month, `official_${reason}`);
+    return 'gap';
+  }
+
   // ------------------------------------------------------------ plan + run
 
   private plan(end: IsoDate): Task[] {
@@ -681,6 +739,13 @@ export class MarketIngest {
         // One current-year snapshot from TPEx; earlier years are a stated coverage gap.
         const snapshotMonth = taipeiDate(this.now()).slice(0, 7);
         push('suspension', snapshotMonth, () => this.monthly('suspension', board, snapshotMonth, end));
+      }
+      // The months a screen on `end` can need: the filed window, plus one for dates before the filing day.
+      if (this.wants('revenue', board)) {
+        for (let back = 1; back <= DESK_POLICY.cheapValue.revenueMonths + 1; back += 1) {
+          const month = addCalendarMonths(`${endMonth}-01`, -back).slice(0, 7);
+          tasks.push({ lane: REVENUE_LANE, key: `revenue/${board}/${month}`, dataset: 'revenue', board, period: month, run: () => this.revenue(board, month) });
+        }
       }
       for (const date of [...this.windowDates].reverse()) {
         for (const dataset of DAILY_DATASETS) push(dataset, date, async () => (await this.daily(dataset, board, date)).outcome);

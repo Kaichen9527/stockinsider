@@ -31,6 +31,7 @@ import type {
   MarginRow,
   ParseResult,
   PriceRow,
+  RevenueRow,
   SuspensionEvent,
   ValuationRow,
 } from './types.ts';
@@ -67,6 +68,9 @@ export const officialUrl = {
   tpexDisposition: (from: IsoDate, to: IsoDate) => `https://www.tpex.org.tw/www/zh-tw/bulletin/disposal?startDate=${enc(slashDate(from))}&endDate=${enc(slashDate(to))}&response=json`,
   /** Current ROC year only; older suspensions are an explicit coverage gap. */
   tpexSuspensionHistory: () => 'https://www.tpex.org.tw/openapi/v1/tpex_spendi_history',
+  /** MOPS monthly revenue summary CSV (`sii` = listed, `otc` = OTC); the file name uses the ROC year. */
+  mopsRevenue: (board: 'TWSE' | 'TPEx', month: string) =>
+    `https://mopsov.twse.com.tw/nas/t21/${board === 'TWSE' ? 'sii' : 'otc'}/t21sc03_${Number(month.slice(0, 4)) - 1911}_${Number(month.slice(5, 7))}.csv`,
 } as const;
 
 export function monthBounds(month: string): { first: IsoDate; last: IsoDate } {
@@ -561,4 +565,54 @@ export function parseTwseHolidays(payload: Payload, year: number): ParseResult<C
   }
   if (rows.length === 0) return { kind: 'no_data', detail: `no schedule for ${year}` };
   return { kind: 'rows', rows };
+}
+
+// ---------------------------------------------------------------- monthly revenue
+
+/** RFC 4180 records: quoted cells may hold commas, quotes and line breaks. */
+function csvRecords(text: string): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let cell = '';
+  let quoted = false;
+  const body = text.replace(/^\uFEFF/u, '');
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i];
+    if (quoted) {
+      if (char !== '"') cell += char;
+      else if (body[i + 1] === '"') cell += body[(i += 1)];
+      else quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === ',') {
+      record.push(cell);
+      cell = '';
+    } else if (char === '\n') {
+      records.push([...record, cell.replace(/\r$/u, '')]);
+      record = [];
+      cell = '';
+    } else cell += char;
+  }
+  if (cell || record.length) records.push([...record, cell]);
+  return records;
+}
+
+export function parseMopsRevenue(text: string, month: string): ParseResult<RevenueRow> {
+  const [header = [], ...records] = csvRecords(text);
+  const index = requireIndexes(header.map(normalizeFieldName), {
+    month: ['資料年月'],
+    symbol: ['公司代號'],
+    revenue: ['營業收入-當月營收'],
+    yoy: ['營業收入-去年同月增減(%)'],
+  });
+  if (typeof index === 'string') return { kind: 'schema_invalid', detail: index };
+  const wanted = `${Number(month.slice(0, 4)) - 1911}/${Number(month.slice(5, 7))}`;
+  const rows: RevenueRow[] = [];
+  for (const record of records) {
+    const symbol = cleanCell(record[index.symbol]);
+    if (!isCommonStockCode(symbol)) continue;
+    const printed = cleanCell(record[index.month]).replace(/\/0/u, '/');
+    if (printed !== wanted) return { kind: 'session_mismatch', detail: `file is for ${printed}, wanted ${wanted}` };
+    rows.push({ symbol, revenue: officialNumber(record[index.revenue]), yoyPct: officialNumber(record[index.yoy]) });
+  }
+  return rows.length ? { kind: 'rows', rows } : { kind: 'no_data', detail: 'no company rows' };
 }

@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.5.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.6.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -212,6 +212,8 @@ const policy = {
     /** Revenue YoY averaged over the last N months must be >= min. */
     revenueMonths: 3,
     minRevenueYoy: 0,
+    /** A month's revenue is due by this day of the following month; before it the month is not used. */
+    revenueFilingDay: 10,
   },
 
   /** Funnel and ranking (desk-funnel-ranking). */

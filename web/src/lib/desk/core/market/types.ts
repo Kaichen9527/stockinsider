@@ -12,13 +12,13 @@ export const DAILY_DATASETS = ['prices', 'limits', 'institutional', 'margin', 'v
 export type DailyDataset = (typeof DAILY_DATASETS)[number];
 
 /** One document per board per calendar month. */
-export const MONTHLY_DATASETS = ['index', 'disposition', 'suspension'] as const;
+export const MONTHLY_DATASETS = ['index', 'disposition', 'suspension', 'revenue'] as const;
 export type MonthlyDataset = (typeof MONTHLY_DATASETS)[number];
 
 export type MarketDataset = DailyDataset | MonthlyDataset | 'calendar';
 export const MARKET_BOARDS: readonly MarketBoard[] = ['TWSE', 'TPEx'];
 
-export type MarketProvider = 'twse' | 'tpex' | 'finmind';
+export type MarketProvider = 'twse' | 'tpex' | 'mops' | 'finmind';
 /** `derived` = computed from another official document (TPEx limits from the prior day's quotes). */
 export type MarketAuthority = 'official_primary' | 'official_derived' | 'finmind_fallback';
 export type MarketDocStatus = 'complete' | 'no_session' | 'gap';
@@ -132,6 +132,15 @@ export interface ValuationRow {
   pe: number | null;
   pb: number | null;
   dividendYieldPct: number | null;
+}
+
+/** One company's revenue for one calendar month (MOPS filing summary). */
+export interface RevenueRow {
+  symbol: Symbol4;
+  /** NT$ thousands. */
+  revenue: number | null;
+  /** Percent change vs the same month a year earlier; null when MOPS prints none. */
+  yoyPct: number | null;
 }
 
 export interface IndexBar {

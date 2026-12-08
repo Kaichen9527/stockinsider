@@ -32,7 +32,7 @@ function doc(dataDir: DeskDataDir, rel: string): MarketDoc {
 }
 
 function dailyRequests(exchange: FakeExchange): number {
-  return exchange.requests.filter((r) => !/holidaySchedule|MI_5MINS_HIST|indexInfo|punish|TWTAWU|disposal|spendi/u.test(r.url)).length;
+  return exchange.requests.filter((r) => !/holidaySchedule|MI_5MINS_HIST|indexInfo|punish|TWTAWU|disposal|spendi|t21sc03/u.test(r.url)).length;
 }
 
 function allFiles(dir: string): string[] {
