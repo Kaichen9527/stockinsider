@@ -10,7 +10,7 @@
 
 ## 3. Sources
 
-- [ ] 3.1 STOCK-505 Telegram public channels: 股癌, John, 定錨
+- [x] 3.1 STOCK-505 Telegram public channels: 股癌, John, 定錨
 - [ ] 3.2 STOCK-506 PTT Stock
 - [ ] 3.3 STOCK-507 定錨 reader and one-time login tool (synthetic-page tests only)
 - [ ] 3.4 STOCK-508 Real 定錨 login, valuation-method write-up, valuation worksheet template (owner step)

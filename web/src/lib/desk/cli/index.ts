@@ -5,9 +5,10 @@
  * Usage: npm run desk -- <command> [args]
  */
 import { DESK_POLICY_VERSION } from '../core/policy.ts';
-import { DESK_DATA_DIR_ENV, DeskDataDirError, resolveDeskDataDir } from '../core/data-dir.ts';
+import { DESK_DATA_DIR_ENV, DeskDataDirError, ensureDeskDataDir, resolveDeskDataDir } from '../core/data-dir.ts';
 import { createTradingCalendar } from '../core/calendar.ts';
 import { taipeiDate } from '../core/time.ts';
+import { SOURCE_CONNECTORS, runSourceSync } from '../sources/index.ts';
 
 export interface DeskCommandContext {
   args: string[];
@@ -60,12 +61,40 @@ const doctor: DeskCommand = {
   },
 };
 
+const sources: DeskCommand = {
+  name: 'sources',
+  summary: 'Sync public sources (`sources [telegram]`); PTT / 定錨 are not connected yet',
+  plannedBy: null,
+  async run(context) {
+    const wanted = context.args.length ? context.args : SOURCE_CONNECTORS.map((connector) => connector.id);
+    const unknown = wanted.filter((id) => !SOURCE_CONNECTORS.some((connector) => connector.id === id));
+    if (unknown.length) {
+      context.stderr(`desk sources: unknown source "${unknown.join(', ')}".`);
+      return 2;
+    }
+    let dataDir;
+    try {
+      dataDir = ensureDeskDataDir({ env: context.env });
+    } catch (error) {
+      if (!(error instanceof DeskDataDirError)) throw error;
+      context.stderr(`data dir: ${error.message}`);
+      return 1;
+    }
+    const lines = await runSourceSync(
+      { dataDir, fetch, now: context.now },
+      SOURCE_CONNECTORS.filter((connector) => wanted.includes(connector.id)),
+    );
+    for (const line of lines) context.stdout(`${line.ok ? 'ok  ' : 'FAIL'} ${line.source}  ${line.detail}`);
+    return lines.every((line) => line.ok) ? 0 : 1;
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
   planned('ingest', 'Fetch full-market daily data and backfill 250 days', 'STOCK-502'),
   planned('run', 'Run the daily funnel and write report.json / report.md', 'STOCK-513'),
-  planned('sources', 'Sync Telegram / PTT / 定錨 sources', 'STOCK-505'),
+  sources,
   planned('login', 'One-time owner login for the 定錨 browser profile (`login investanchors`)', 'STOCK-507'),
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),
   planned('outcomes', 'Update 5/20/60-day outcomes of listed stocks', 'STOCK-519'),
