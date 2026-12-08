@@ -40,6 +40,8 @@ export type DeskDataDir = string & { readonly __deskDataDir: true };
 
 export interface ResolveDeskDataDirOptions {
   env?: Record<string, string | undefined>;
+  /** Environment variable that overrides the directory (default `DESK_DATA_DIR`). */
+  envName?: string;
   defaultDir?: string;
   /** Mount root holding external volumes. */
   volumesRoot?: string;
@@ -106,11 +108,12 @@ export function resolveDeskDataDir(options: ResolveDeskDataDirOptions = {}): Des
   const volumesRoot = options.volumesRoot ?? '/Volumes';
   const gitTopLevel = options.gitTopLevel ?? defaultGitTopLevel;
   const isVolumeMounted = options.isVolumeMounted ?? defaultIsVolumeMounted;
+  const envName = options.envName ?? DESK_DATA_DIR_ENV;
 
-  let raw = env[DESK_DATA_DIR_ENV]?.trim() || options.defaultDir || DEFAULT_DESK_DATA_DIR;
+  let raw = env[envName]?.trim() || options.defaultDir || DEFAULT_DESK_DATA_DIR;
   if (raw === '~' || raw.startsWith('~/')) raw = path.join(os.homedir(), raw.slice(1));
   if (!path.isAbsolute(raw)) {
-    throw new DeskDataDirError('desk_data_dir_not_absolute', `${DESK_DATA_DIR_ENV} must be an absolute path (got "${raw}").`);
+    throw new DeskDataDirError('desk_data_dir_not_absolute', `${envName} must be an absolute path (got "${raw}").`);
   }
   const requested = path.resolve(raw);
   const resolvedVolumesRoot = path.resolve(volumesRoot);
@@ -122,7 +125,7 @@ export function resolveDeskDataDir(options: ResolveDeskDataDirOptions = {}): Des
     if (!isVolumeMounted(volumeRoot, resolvedVolumesRoot)) {
       throw new DeskDataDirError(
         'desk_external_volume_not_mounted',
-        `External volume "${volumeName}" is not mounted, so "${requested}" is unavailable. Mount the disk or set ${DESK_DATA_DIR_ENV}.`,
+        `External volume "${volumeName}" is not mounted, so "${requested}" is unavailable. Mount the disk or set ${envName}.`,
       );
     }
   }
@@ -135,7 +138,7 @@ export function resolveDeskDataDir(options: ResolveDeskDataDirOptions = {}): Des
   const refuse = (why: string): never => {
     throw new DeskDataDirError(
       'desk_data_dir_inside_git_worktree',
-      `${DESK_DATA_DIR_ENV} resolves to "${resolved}", ${why}. Private desk data must stay outside any git working tree; nothing was written.`,
+      `${envName} resolves to "${resolved}", ${why}. Private desk data must stay outside any git working tree; nothing was written.`,
     );
   };
   if (resolved.split(path.sep).includes('.git')) refuse('which is inside a .git directory');

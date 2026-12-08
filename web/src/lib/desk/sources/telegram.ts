@@ -13,6 +13,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { resolveDeskPath, writeDeskFile, type DeskDataDir } from '../core/data-dir.ts';
 import { serializeDeskDocument } from '../core/format.ts';
+import type { DeskLoginStateDir } from '../core/login-state.ts';
+import type { InvestanchorsSession } from './investanchors.ts';
 import { DESK_POLICY } from '../core/policy.ts';
 import { addCalendarDays, taipeiDate, taipeiInstant, taipeiTimestamp, type IsoDate } from '../core/time.ts';
 import type { SourceHealthLine, SourceMention } from '../core/types.ts';
@@ -60,6 +62,10 @@ export interface SourceContext {
   sleep?: (ms: number) => Promise<void>;
   /** Test seam for the official company master size check. */
   minMasterRowsPerBoard?: number;
+  /** Owner login state (定錨); absent when the directory failed its guard. */
+  loginStateDir?: DeskLoginStateDir;
+  /** Opens the logged-in 定錨 browser profile (Playwright by default). */
+  openInvestanchorsSession?: (profileDir: string) => Promise<InvestanchorsSession>;
 }
 
 const postsPath = (channel: string) => `sources/telegram/posts/${channel}.json`;
