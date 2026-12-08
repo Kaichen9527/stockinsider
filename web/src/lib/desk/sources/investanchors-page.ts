@@ -254,18 +254,33 @@ export function redirectedOutOfMemberArea(load: PageLoad): boolean {
   return trimSlash(final.pathname) !== trimSlash(requested.pathname) && !MEMBER_PATH.test(final.pathname);
 }
 
+/** 401/403 or a login route: logged out without any further check. */
+function sentToLogin(load: PageLoad): boolean {
+  if (load.status === 401 || load.status === 403) return true;
+  try {
+    return LOGIN_PATH.test(new URL(load.finalUrl).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A member article sent out of the member area with no 401/403 or login
+ * route. An expired session does this, but so does a deleted article or one
+ * the owner's plan does not cover while still logged in, so the caller must
+ * confirm with the catalog before calling it logged out.
+ */
+export function articleSentOutOfMemberArea(load: PageLoad): boolean {
+  return !sentToLogin(load) && redirectedOutOfMemberArea(load);
+}
+
 /**
  * Whether a page load means the session is not (or no longer) logged in:
  * 401/403, a redirect to a login route or out of the member area, a password
  * field, or a paywall teaser without an article body.
  */
 export function detectLoginRequired(load: PageLoad, kind: 'catalog' | 'article'): boolean {
-  if (load.status === 401 || load.status === 403) return true;
-  try {
-    if (LOGIN_PATH.test(new URL(load.finalUrl).pathname)) return true;
-  } catch {
-    /* keep checking the page */
-  }
+  if (sentToLogin(load)) return true;
   if (redirectedOutOfMemberArea(load)) return true;
   if (/<input\b[^>]*\btype\s*=\s*["']?password\b/iu.test(load.html)) return true;
   if (kind === 'catalog') {

@@ -224,16 +224,66 @@ test('a session that expires between articles keeps what was read and opens noth
   assert.equal(h.closed(), 1, 'the browser is closed on the way out');
 });
 
-test('an expired session that sends an article to the home page stops with login_required and stores nothing from it', async () => {
-  const h = harness({ pages: { ...SITE, [A2]: { finalUrl: 'https://investanchors.com/', html: HOME_PAGE } } });
+const SENT_HOME: Partial<PageLoad> = { finalUrl: 'https://investanchors.com/', html: HOME_PAGE };
+
+test('an expired session that sends an article to the home page is confirmed by the catalog, then stops with login_required', async () => {
+  const h = harness();
+  // The session expires right before A2: from then on every member page goes home.
+  const open = h.context.openSession;
+  h.context.openSession = async (dir) => {
+    const session = await open(dir);
+    return {
+      ...session,
+      async load(url) {
+        if (url === A2) h.setPages({ ...SITE, [A2]: SENT_HOME, [CATALOG_URL]: SENT_HOME });
+        return session.load(url);
+      },
+    };
+  };
   const [line] = await syncInvestanchors(h.context);
   assert.equal(line.ok, false);
   assert.match(line.detail, /login_required: session not logged in at article 17700000000002; stopped after 1 new article/u);
-  assert.deepEqual(h.loads, [CATALOG_URL, CATALOG_PAGE2_URL, A3, A2], 'no article after the expired one');
+  assert.deepEqual(h.loads, [CATALOG_URL, CATALOG_PAGE2_URL, A3, A2, CATALOG_URL], 'one catalog check, no article after the expired one');
+  assert.equal(h.sleeps.length, h.loads.length - 1, 'the confirming catalog load is rate-limited too');
   assert.deepEqual(readInvestanchorsArticles(h.dataDir).map((record) => record.id), ['17700000000003']);
   assert.equal(fs.existsSync(path.join(h.dataDir, 'sources/investanchors/raw/17700000000002.json')), false);
   const [again] = await syncInvestanchors(h.context);
   assert.match(again.detail, /login_required: session expired .*not retried, nothing opened/u);
+});
+
+test('an article sent to the home page while the catalog still lists articles fails alone and the run goes on', async () => {
+  const h = harness({ pages: { ...SITE, [A2]: SENT_HOME } });
+  const [line] = await syncInvestanchors(h.context);
+  assert.equal(line.ok, false);
+  assert.doesNotMatch(line.detail, /login_required/u);
+  assert.match(line.detail, /2 new article\(s\) read .*problems: 17700000000002:article_redirected_out/u);
+  assert.deepEqual(h.loads, [CATALOG_URL, CATALOG_PAGE2_URL, A3, A2, CATALOG_URL, A1], 'catalog confirms the login, then the next article is read');
+  assert.equal(h.sleeps.length, h.loads.length - 1, 'every load, the confirming catalog included, waits the interval');
+  assert.deepEqual(readInvestanchorsArticles(h.dataDir).map((record) => record.id), ['17700000000001', '17700000000003']);
+  assert.equal(fs.existsSync(path.join(h.dataDir, 'sources/investanchors/raw/17700000000002.json')), false);
+  const state = readInvestanchorsState(h.dataDir);
+  assert.equal(state.loginRequiredAt, null, 'still logged in: no new login demanded');
+  assert.equal(state.failed['17700000000002']?.reason, 'article_redirected_out');
+
+  // Same day: not reopened. Next day: tried again (and read once the site serves it).
+  h.loads.length = 0;
+  const [again] = await syncInvestanchors(h.context);
+  assert.doesNotMatch(again.detail, /login_required/u);
+  assert.deepEqual(h.loads, [CATALOG_URL]);
+  h.loads.length = 0;
+  h.setPages(SITE);
+  h.setNow(new Date('2026-12-09T06:00:00Z'));
+  const [nextDay] = await syncInvestanchors(h.context);
+  assert.equal(nextDay.ok, true, nextDay.detail);
+  assert.deepEqual(h.loads, [CATALOG_URL, A2]);
+  assert.deepEqual(readInvestanchorsState(h.dataDir).failed, {});
+});
+
+test('an article sent to a login route stops at once without a catalog check', async () => {
+  const h = harness({ pages: { ...SITE, [A2]: { finalUrl: 'https://investanchors.com/users/sign_in', html: LOGIN_FORM } } });
+  const [line] = await syncInvestanchors(h.context);
+  assert.match(line.detail, /login_required: session not logged in at article 17700000000002/u);
+  assert.deepEqual(h.loads, [CATALOG_URL, CATALOG_PAGE2_URL, A3, A2]);
 });
 
 test('an expired session that sends the catalog to the home page reports login_required, not a page change', async () => {

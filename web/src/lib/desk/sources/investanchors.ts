@@ -6,7 +6,10 @@
  * `npm run desk -- login investanchors`; never asks for or stores a password.
  * Every page load waits `investanchorsMinIntervalMs` after the previous one
  * (persisted across runs), article loads are capped per Taipei day, and the
- * first sign of an expired session stops the run with `login_required`. Later
+ * first sign of an expired session stops the run with `login_required` (an
+ * article merely sent out of the member area is confirmed against the catalog
+ * first: a deleted or out-of-plan article fails alone and is retried another
+ * day, while a logged-out catalog stops the run). Later
  * runs do not touch the site again until the owner logs in anew.
  *
  *   <DESK_DATA_DIR>/sources/investanchors/articles.json   per article: dates, symbols, thesis, EPS / P/E
@@ -27,11 +30,13 @@ import { extractArticle, type ArticleExtraction } from './investanchors-extract.
 import {
   INVESTANCHORS_CATALOG_URL,
   articleRef,
+  articleSentOutOfMemberArea,
   detectLoginRequired,
   isInvestanchorsUrl,
   parseArticlePage,
   parseCatalogPage,
   type CatalogEntry,
+  type CatalogPage,
   type PageLoad,
 } from './investanchors-page.ts';
 import { loadStockMaster } from './stock-master.ts';
@@ -189,18 +194,24 @@ export async function syncInvestanchors(context: InvestanchorsContext): Promise<
     return session.load(url);
   };
 
+  /** One rate-limited catalog page; login_required when it shows the session logged out. */
+  const loadCatalog = async (url: string, where: string): Promise<CatalogPage> => {
+    const loaded = await load(url);
+    if (detectLoginRequired(loaded, 'catalog')) throw new LoginRequired(where);
+    if (loaded.status !== null && loaded.status >= 400) throw new Error(`catalog_http_${loaded.status}`);
+    return parseCatalogPage(loaded.html, loaded.finalUrl);
+  };
+  const catalogUrl = context.catalogUrl ?? INVESTANCHORS_CATALOG_URL;
+
   let read = 0;
   const failures: string[] = [];
   let pending = 0;
   try {
     // 1. Catalog: newest first; follow "next" only while every listed article is new.
     const fresh: CatalogEntry[] = [];
-    let pageUrl: string | null = context.catalogUrl ?? INVESTANCHORS_CATALOG_URL;
+    let pageUrl: string | null = catalogUrl;
     for (let page = 0; pageUrl && page < MAX_CATALOG_PAGES; page += 1) {
-      const loaded = await load(pageUrl);
-      if (detectLoginRequired(loaded, 'catalog')) throw new LoginRequired('catalog');
-      if (loaded.status !== null && loaded.status >= 400) throw new Error(`catalog_http_${loaded.status}`);
-      const catalog = parseCatalogPage(loaded.html, loaded.finalUrl);
+      const catalog = await loadCatalog(pageUrl, 'catalog');
       if (page === 0 && catalog.entries.length === 0) throw new Error('catalog_no_articles_page_changed');
       const unseen = catalog.entries.filter((entry) => !records.has(entry.id) && !fresh.some((item) => item.id === entry.id));
       fresh.push(...unseen);
@@ -230,16 +241,26 @@ export async function syncInvestanchors(context: InvestanchorsContext): Promise<
       state.articleReads += 1;
       keepPending();
       const loaded = await load(entry.url);
+      const markFailed = (reason: string) => {
+        state.failed[entry.id] = { at: context.now().toISOString(), reason };
+        failures.push(`${entry.id}:${reason}`);
+        saveState();
+      };
+      if (articleSentOutOfMemberArea(loaded)) {
+        // Expired session, or a deleted / out-of-plan article while still logged in?
+        // One more (rate-limited) catalog load tells them apart.
+        const check = await loadCatalog(catalogUrl, `article ${entry.id}`);
+        if (check.entries.length === 0) throw new Error('catalog_no_articles_page_changed');
+        markFailed('article_redirected_out');
+        continue;
+      }
       if (detectLoginRequired(loaded, 'article')) throw new LoginRequired(`article ${entry.id}`);
       const httpFailed = loaded.status !== null && loaded.status >= 400;
       // Landing on another member page (still logged in) is not this article.
       const redirected = !httpFailed && articleRef(loaded.finalUrl)?.id !== entry.id;
       const article = httpFailed || redirected ? null : parseArticlePage(loaded.html, entry.url);
       if (!article || !article.text) {
-        const reason = httpFailed ? `http_${loaded.status}` : redirected ? 'article_redirected' : 'article_unparsed';
-        state.failed[entry.id] = { at: context.now().toISOString(), reason };
-        failures.push(`${entry.id}:${reason}`);
-        saveState();
+        markFailed(httpFailed ? `http_${loaded.status}` : redirected ? 'article_redirected' : 'article_unparsed');
         continue;
       }
       const publishedDate = article.publishedDate ?? entry.listedDate;
