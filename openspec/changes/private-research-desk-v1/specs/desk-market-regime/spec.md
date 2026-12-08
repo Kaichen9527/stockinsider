@@ -15,6 +15,10 @@ The system SHALL classify the Taiwan market as `normal`, `reduced` or `cash` for
 - **WHEN** margin, futures open interest, overseas indices or P/E percentile is unavailable
 - **THEN** the system still outputs a level, marks the missing factor as a gap and lowers the stated confidence
 
+#### Scenario: Foreign flow missing
+- **WHEN** foreign net flow is unavailable but both index histories and breadth are present
+- **THEN** the system still outputs a level, marks the gap and lowers the stated confidence more than for an optional factor
+
 #### Scenario: Core price data missing
 - **WHEN** index price history for the latest trading day is unavailable
 - **THEN** the system outputs `unknown` and names the missing dataset

@@ -47,7 +47,7 @@ test('policy is deeply frozen so no module can mutate a threshold at runtime', (
 test('policy edits must bump the version (values are pinned to a fingerprint)', () => {
   // When this fails you changed a threshold. Bump DESK_POLICY_VERSION in policy.ts and
   // update the pair below in the same commit so every report records the right version.
-  const PINNED = { version: 'desk-policy-v1.0.0', fingerprint: 'ee14dc9a795e0810978a2e258abce7e80fa89165e57d718ba6cc3f111a54a45d' };
+  const PINNED = { version: 'desk-policy-v1.1.0', fingerprint: 'c71be4a6e0d74f6c2f9e91711186d2fe527b8e24b270882a4e87e3cce222b03b' };
   const { version: _version, ...values } = DESK_POLICY;
   assert.equal(
     `${DESK_POLICY_VERSION}:${fingerprint(values)}`,

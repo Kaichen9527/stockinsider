@@ -24,6 +24,7 @@ import { SOURCE_CONNECTORS, runSourceSync } from '../sources/index.ts';
 import { INVESTANCHORS_SITE, type OpenInvestanchorsSession } from '../sources/investanchors.ts';
 import { DEFAULT_PODCAST_IMPORT_DIR, createLocalPodcastTools, type PodcastLocalTools } from '../sources/podcast.ts';
 import { INVESTANCHORS_LOGIN_URL } from '../sources/investanchors-page.ts';
+import { runMarketRegime } from '../regime/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
 /** Browser seams; the defaults load Playwright lazily. */
@@ -183,6 +184,38 @@ const sources: DeskCommand = {
   },
 };
 
+const MARKET_USAGE = 'Usage: npm run desk -- market [--date YYYY-MM-DD] [--offline]';
+
+const market: DeskCommand = {
+  name: 'market',
+  summary: 'Market exposure call: normal / reduced / cash / unknown (`market [--date YYYY-MM-DD] [--offline]`)',
+  plannedBy: null,
+  async run(context) {
+    const rest = [...context.args];
+    let date: string | undefined;
+    let offline = false;
+    while (rest.length) {
+      const flag = rest.shift();
+      if (flag === '--offline') offline = true;
+      else if (flag === '--date' && isIsoDate(rest[0])) date = rest.shift();
+      else {
+        context.stderr(MARKET_USAGE);
+        return 2;
+      }
+    }
+    try {
+      const dataDir = ensureDeskDataDir({ env: context.env });
+      const result = await runMarketRegime({ dataDir, now: context.now, date, offline, fetch: context.fetch });
+      context.stdout(result.markdown);
+      context.stdout(`written: ${result.jsonPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk market: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -193,6 +226,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
     run: (context) => runIngestCommand(context),
   },
   planned('run', 'Run the daily funnel and write report.json / report.md', 'STOCK-513'),
+  market,
   sources,
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),

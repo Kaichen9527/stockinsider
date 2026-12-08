@@ -64,6 +64,8 @@ export interface FactorReading {
   value: number | string | null;
   date: TradingDate | null;
   contribution: string | null;
+  /** Signed score this factor added to the call; null = gap or informational row. */
+  points?: number | null;
   gap?: DataGap;
 }
 
@@ -73,6 +75,8 @@ export interface ExposureCall {
   confidence: number;
   factors: FactorReading[];
   gaps: DataGap[];
+  /** Sum of factor points; null when the level is `unknown`. */
+  score?: number | null;
 }
 
 export interface ValuationScenario {

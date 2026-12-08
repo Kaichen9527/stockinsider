@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.0.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.1.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -34,6 +34,38 @@ const policy = {
     breadthMaDays: 20,
     /** Minimum index bars before the trend factor is trusted; fewer => `unknown`. */
     minIndexBars: 60,
+    /** MA60 slope = MA60 today vs MA60 this many sessions ago. */
+    slopeLookbackDays: 5,
+    /** Breadth at or above => supportive; below the weak line => adverse. */
+    breadthStrongAtLeast: 0.55,
+    breadthWeakBelow: 0.45,
+    /** Share of listed stocks with enough closes; lower => breadth is not trusted (`unknown`). */
+    breadthMinCoverage: 0.9,
+    /** Foreign net buy/sell (TWSE + TPEx, NT$) summed over N sessions. */
+    foreignFlowDays: 5,
+    /** TWSE margin amount: short window vs index direction, long window for leverage build-up. */
+    marginShortDays: 5,
+    marginLongDays: 20,
+    marginOverheatPct: 0.08,
+    /** Foreign TAIEX-futures net open interest change (contracts) over N sessions. */
+    futuresChangeDays: 5,
+    futuresChangeContracts: 5_000,
+    /** Overseas indices: share above their own MA; too few or too old => gap. */
+    overseasMaDays: 20,
+    overseasMinAvailable: 3,
+    overseasMaxStaleDays: 10,
+    overseasStrongShare: 0.8,
+    overseasWeakShare: 0.2,
+    /** Percentile of today's market median P/E within the stored window. */
+    peLookbackDays: 250,
+    peMinObservations: 120,
+    peExpensivePercentile: 80,
+    peCheapPercentile: 20,
+    /** `normal` needs at least this score AND TAIEX at or above its long MA; otherwise `reduced`. */
+    normalMinScore: 3,
+    /** Confidence deducted per missing non-price factor. */
+    confidencePenaltyForeignFlow: 0.25,
+    confidencePenaltyOptional: 0.1,
   },
 
   /** "Already launched" gate (desk-launched-scan). */
