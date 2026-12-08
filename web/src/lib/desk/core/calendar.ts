@@ -10,6 +10,7 @@
 import { DESK_POLICY } from './policy.ts';
 import {
   addCalendarDays,
+  addCalendarMonths,
   assertIsoDate,
   localTimeToMinutes,
   taipeiDate,
@@ -111,4 +112,10 @@ export function createTradingCalendar(options: TradingCalendarOptions = {}): Tra
       return step(today, -1);
     },
   };
+}
+
+/** Due date of `month`'s (`YYYY-MM`) revenue: `filingDay` of the next month, moved past closed days. */
+export function revenueDeadline(month: string, filingDay: number, calendar: TradingCalendar): IsoDate {
+  const nominal = `${addCalendarMonths(`${month}-01`, 1).slice(0, 7)}-${String(filingDay).padStart(2, '0')}`;
+  return calendar.isTradingDay(nominal) ? nominal : calendar.nextTradingDay(nominal);
 }

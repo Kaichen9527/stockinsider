@@ -1,5 +1,5 @@
 /**
- * Cheap-value tab (STOCK-514, desk-funnel-ranking "Separate -Value Candidates").
+ * Cheap-value tab (STOCK-514, desk-funnel-ranking "Separate Cheap-Value Candidates").
  *
  * A separate track from the launched gate: a stock here may or may not have
  * launched. Non-launched cheap stocks appear ONLY in this list: the Top 10 is
@@ -72,6 +72,9 @@ export interface CheapValueResult {
 
 const { cheapValue, valuation, launched: launchedPolicy } = DESK_POLICY;
 
+/** Absorbs binary rounding only (17 x 0.7 = 11.899999999999999), so "at the limit" passes. */
+const ROUNDING = 1e-9;
+
 export function screenCheapValue(input: CheapValueInput): CheapValueResult {
   const reasons: string[] = [];
   const base = { symbol: input.symbol, name: input.name, launched: input.launched };
@@ -96,7 +99,7 @@ export function screenCheapValue(input: CheapValueInput): CheapValueResult {
   reasons.push(`本益比 ${input.pe} ≤ 自身 ${cheapValue.ownHistoryYears} 年第 ${cheapValue.ownHistoryPercentile} 百分位 ${band.p25}`);
 
   if (input.marketMedianPe === null || !(input.marketMedianPe > 0)) return fail('market_median_pe_missing', peBand);
-  if (input.pe > input.marketMedianPe * cheapValue.maxMarketMedianMultiple) return fail('pe_above_market_multiple', peBand);
+  if (input.pe > input.marketMedianPe * cheapValue.maxMarketMedianMultiple + ROUNDING) return fail('pe_above_market_multiple', peBand);
   reasons.push(`本益比 ≤ 市場中位數 ${input.marketMedianPe} × ${cheapValue.maxMarketMedianMultiple}`);
 
   const revenue = input.revenueYoy.slice(-cheapValue.revenueMonths);
@@ -105,8 +108,8 @@ export function screenCheapValue(input: CheapValueInput): CheapValueResult {
   }
   const values = revenue as number[];
   const averageYoy = values.reduce((sum, value) => sum + value, 0) / values.length;
-  if (averageYoy < cheapValue.minRevenueYoy) return fail('revenue_yoy_negative', peBand);
-  reasons.push(`近 ${cheapValue.revenueMonths} 月營收年增平均 ${(averageYoy * 100).toFixed(1)}%`);
+  if (averageYoy < cheapValue.minRevenueYoy - ROUNDING) return fail('revenue_yoy_negative', peBand);
+  reasons.push(`近 ${cheapValue.revenueMonths} 月營收年增平均 ${(averageYoy * 100).toFixed(1).replace(/^-(0\.0)$/u, '$1')}%`);
 
   if (input.averageTurnoverTwd === null || !Number.isFinite(input.averageTurnoverTwd)) return fail('liquidity_missing', peBand);
   if (input.averageTurnoverTwd < launchedPolicy.minAverageTurnoverTwd) return fail('liquidity_below_gate', peBand);

@@ -51,6 +51,17 @@ test('negative three-month revenue growth and thin liquidity are excluded', () =
   assert.equal(screenCheapValue({ ...base, averageTurnoverTwd: 10_000_000 }).exclusion, 'liquidity_below_gate');
 });
 
+test('values exactly at a threshold pass despite binary rounding', () => {
+  // 17 x 0.7 is 11.899999999999999 in floating point; the printed P/E 11.9 is "at" the limit.
+  assert.equal(screenCheapValue({ ...base, marketMedianPe: 17, pe: 11.9 }).passes, true);
+  assert.equal(screenCheapValue({ ...base, marketMedianPe: 17, pe: 11.91 }).exclusion, 'pe_above_market_multiple');
+  // -30%, -28%, +58% average exactly 0% (not negative), but sum to a tiny negative float.
+  assert.equal(screenCheapValue({ ...base, revenueYoy: [-0.3, -0.28, 0.58] }).passes, true);
+  assert.equal(screenCheapValue({ ...base, revenueYoy: [-0.3, -0.28, 0.57999] }).exclusion, 'revenue_yoy_negative');
+  assert.equal(screenCheapValue({ ...base, pe: 22, marketMedianPe: 40 }).passes, true, 'own p25 is inclusive');
+  assert.equal(screenCheapValue({ ...base, averageTurnoverTwd: DESK_POLICY.launched.minAverageTurnoverTwd }).passes, true);
+});
+
 test('missing inputs are named gaps, never filled', () => {
   assert.equal(screenCheapValue({ ...base, revenueYoy: [0.1, null, 0.2] }).exclusion, 'revenue_missing');
   assert.equal(screenCheapValue({ ...base, peHistory: history.slice(0, 20) }).exclusion, 'pe_history_insufficient');

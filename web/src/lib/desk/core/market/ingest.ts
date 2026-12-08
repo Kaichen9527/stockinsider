@@ -14,7 +14,7 @@
  *   is cut short.
  */
 import { createDocumentMeta, serializeDeskDocument } from '../format.ts';
-import { createTradingCalendar, type TradingCalendar } from '../calendar.ts';
+import { createTradingCalendar, revenueDeadline, type TradingCalendar } from '../calendar.ts';
 import { addCalendarDays, addCalendarMonths, calendarDaysBetween, taipeiDate, taipeiTimestamp, type IsoDate } from '../time.ts';
 import { writeDeskFile, type DeskDataDir } from '../data-dir.ts';
 import type { MarketBoard } from '../types.ts';
@@ -648,16 +648,16 @@ export class MarketIngest {
 
   /**
    * One MOPS summary per board and revenue month. The file grows until the filing
-   * day of the following month, so a copy fetched on or before that day is
+   * deadline in the following month, so a copy fetched on or before that day is
    * refreshed (at most once per Taipei day). `coversThrough` = day it was read.
    */
   private async revenue(board: MarketBoard, month: string): Promise<TaskOutcome> {
     const rel = monthlyPath('revenue', board, month);
     const existing = readMarketDoc(this.dataDir, rel);
     const today = taipeiDate(this.now());
-    const filingDay = `${addCalendarMonths(`${month}-01`, 1).slice(0, 7)}-${String(DESK_POLICY.cheapValue.revenueFilingDay).padStart(2, '0')}`;
+    const deadline = revenueDeadline(month, DESK_POLICY.cheapValue.revenueFilingDay, this.calendar);
     const through = existing?.status === 'complete' ? existing.coversThrough ?? '' : '';
-    if (through > filingDay || through >= today || (existing?.status === 'gap' && this.options.retryGaps === false)) {
+    if (through > deadline || through >= today || (existing?.status === 'gap' && this.options.retryGaps === false)) {
       this.count('revenue', board, 'skipped');
       return 'skipped';
     }

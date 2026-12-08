@@ -8,6 +8,7 @@
  * (shown, never a condition).
  */
 import fs from 'node:fs';
+import { createTradingCalendar, revenueDeadline, type TradingCalendar } from '../core/calendar.ts';
 import { resolveDeskPath, writeDeskFile, type DeskDataDir } from '../core/data-dir.ts';
 import { createDocumentMeta, serializeDeskDocument } from '../core/format.ts';
 import { loadDailyDoc, loadMarketCalendar } from '../core/market/read.ts';
@@ -42,9 +43,10 @@ export interface CheapValueDocument extends DeskDocumentMeta {
 }
 
 /** The months filed by `asOf`, oldest first. Pure. */
-export function filedRevenueMonths(asOf: IsoDate, policy = DESK_POLICY.cheapValue): string[] {
-  const back = Number(asOf.slice(8, 10)) > policy.revenueFilingDay ? 1 : 2;
+export function filedRevenueMonths(asOf: IsoDate, calendar: TradingCalendar = createTradingCalendar(), policy = DESK_POLICY.cheapValue): string[] {
   const month = `${asOf.slice(0, 7)}-01`;
+  const previous = addCalendarMonths(month, -1).slice(0, 7);
+  const back = asOf > revenueDeadline(previous, policy.revenueFilingDay, calendar) ? 1 : 2;
   return Array.from({ length: policy.revenueMonths }, (_, i) => addCalendarMonths(month, -(back + policy.revenueMonths - 1 - i)).slice(0, 7));
 }
 
@@ -80,7 +82,7 @@ export function runCheapValue(options: { dataDir: DeskDataDir; now?: () => Date;
   if (!calendar.isTradingDay(asOf)) throw new Error(`desk_cheap_value_not_a_trading_day: ${asOf}`);
 
   const gaps: DataGap[] = [];
-  const revenueMonths = filedRevenueMonths(asOf);
+  const revenueMonths = filedRevenueMonths(asOf, calendar);
   const sessions = calendar.lastTradingDays(asOf, DESK_POLICY.launched.turnoverAverageDays);
   const stocks: Array<{ board: MarketBoard; price: PriceRow; valuation: ValuationRow | undefined; turnover: number | null; revenueYoy: Array<number | null> }> = [];
   const marketPes: number[] = [];

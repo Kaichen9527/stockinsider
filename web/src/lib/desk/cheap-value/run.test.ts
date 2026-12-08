@@ -114,6 +114,27 @@ test('the revenue window starts only after the filing day', () => {
   assert.deepEqual(filedRevenueMonths('2027-01-05'), ['2026-09', '2026-10', '2026-11']);
 });
 
+test('a filing day on a weekend or holiday moves to the next trading day', () => {
+  // 2027-01-10 is a Sunday: December revenue is due Monday the 11th, so it is used from the 12th.
+  assert.deepEqual(filedRevenueMonths('2027-01-11'), ['2026-09', '2026-10', '2026-11']);
+  assert.deepEqual(filedRevenueMonths('2027-01-12'), ['2026-10', '2026-11', '2026-12']);
+});
+
+test('ingest keeps refreshing a month until after its postponed deadline', async () => {
+  const exchange = createFakeExchange({ indexThrough: '2026-10-08' });
+  const dataDir = tempDataDir();
+  const september = () => exchange.requests.filter((request) => request.url.endsWith('/sii/t21sc03_115_9.csv')).length;
+  const runOn = async (day: string) => {
+    exchange.clock.now = Date.parse(`${day}T02:00:00Z`);
+    await runMarketIngest({ dataDir, http: exchange.http(), now: () => new Date(exchange.clock.now), datasets: ['revenue'], boards: ['TWSE'], endDate: '2026-10-08', days: 1 });
+    return september();
+  };
+  // 2026-10-10 is a Saturday: filings are still arriving on Monday the 12th.
+  assert.equal(await runOn('2026-10-12'), 1);
+  assert.equal(await runOn('2026-10-13'), 2, 'the deadline-day copy is not final');
+  assert.equal(await runOn('2026-10-14'), 2, 'read after the deadline: final');
+});
+
 test('MOPS CSV: quoted notes, blank growth, wrong month and wrong header', () => {
   const parsed = parseMopsRevenue(mopsRevenueCsv('115', '8', [['1101', '-6.9'], ['2330', ''], ['00411A', '1']]), '2026-08');
   assert.equal(parsed.kind, 'rows');

@@ -212,7 +212,7 @@ const policy = {
     /** Revenue YoY averaged over the last N months must be >= min. */
     revenueMonths: 3,
     minRevenueYoy: 0,
-    /** A month's revenue is due by this day of the following month; before it the month is not used. */
+    /** A month's revenue is due by this day of the following month (next trading day if closed); until it has passed the month is not used. */
     revenueFilingDay: 10,
   },
 
