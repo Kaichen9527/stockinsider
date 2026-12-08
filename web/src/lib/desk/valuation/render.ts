@@ -53,6 +53,8 @@ function valued(item: StockValuation): string[] {
 function trailing(item: StockValuation): string {
   const check = item.trailingCheck;
   if (!check) return '';
+  // A blank official P/E a year ago (trailing EPS <= 0) is a turnaround, not a missing print.
+  if (check.change === null && check.verdict === 'trailing_eps_unstable' && check.priorDate) return `；${check.priorDate} 官方本益比空白（當時近四季 EPS ≤ 0），轉盈不視為穩定`;
   if (check.change === null) return `；近四季 EPS 無法與 ${check.priorDate ?? '一年前'} 比對`;
   return `；近四季 EPS 較 ${check.priorDate}（${num(check.priorEps!)}）變動 ${pct(check.change)}`;
 }

@@ -100,7 +100,13 @@ function rangeOrNull(value: unknown): { low: number; high: number } | null | 'in
 export function readEstimateInputs(dataDir: DeskDataDir): { rows: SourceEstimateInput[]; errors: string[] } {
   const file = resolveDeskPath(dataDir, ESTIMATES_PATH);
   if (!fs.existsSync(file)) return { rows: [], errors: [] };
-  const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    // Hand-edited file: fail loudly, naming the file (a bare SyntaxError names nothing).
+    throw new Error(`desk_valuation_estimates_invalid_json: ${ESTIMATES_PATH}: ${(error as Error).message}`);
+  }
   if (!Array.isArray(parsed)) return { rows: [], errors: [`${ESTIMATES_PATH}: expected a JSON array`] };
   const rows: SourceEstimateInput[] = [];
   const errors: string[] = [];
