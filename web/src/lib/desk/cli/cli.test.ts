@@ -73,3 +73,42 @@ test('`npm run desk -- help` works end to end through the package script', () =>
   assert.match(blocked.stderr, /desk_data_dir_inside_git_worktree/u);
   assert.ok(!fs.existsSync(inside));
 });
+
+test('ingest argument parsing: defaults, flags and refusals', async () => {
+  const { parseIngestArgs } = await import('./index.ts');
+  assert.deepEqual(parseIngestArgs([]), { status: false, days: 250, retryGaps: true, retryFallback: false, quiet: false });
+  assert.deepEqual(parseIngestArgs(['--days', '5', '--end', '2026-12-04', '--datasets', 'prices,limits', '--boards', 'TPEx', '--max-requests', '40', '--no-retry-gaps', '--quiet']), {
+    status: false,
+    days: 5,
+    end: '2026-12-04',
+    datasets: ['prices', 'limits'],
+    boards: ['TPEx'],
+    maxRequests: 40,
+    retryGaps: false,
+    retryFallback: false,
+    quiet: true,
+  });
+  assert.equal((parseIngestArgs(['status']) as { status: boolean }).status, true);
+  assert.match(String(parseIngestArgs(['--days', '0'])), /positive integer/u);
+  assert.match(String(parseIngestArgs(['--end', '2026-02-30'])), /YYYY-MM-DD/u);
+  assert.match(String(parseIngestArgs(['--datasets', 'prices,quotes'])), /unknown dataset/u);
+  assert.match(String(parseIngestArgs(['--boards', 'OTC'])), /unknown board/u);
+  assert.match(String(parseIngestArgs(['--days'])), /needs a value/u);
+});
+
+test('ingest refuses a data dir inside the repository and writes nothing', async () => {
+  const inside = path.resolve(HERE, '..', '..', '..', '..', 'desk-ingest-probe');
+  const result = await capture(['ingest', '--days', '1'], { DESK_DATA_DIR: inside });
+  assert.equal(result.code, 1);
+  assert.match(result.err, /desk_data_dir_inside_git_worktree/u);
+  assert.ok(!fs.existsSync(inside));
+});
+
+test('ingest status on an empty data dir reports missing data without any network access', async () => {
+  const outside = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-cli-status-'))), 'desk');
+  fs.mkdirSync(outside);
+  const result = await capture(['ingest', 'status', '--days', '3'], { DESK_DATA_DIR: outside });
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /official calendar: NO/u);
+  assert.match(result.out, /prices\/TWSE\s+0\s+0\s+0\s+0\s+0\s+3/u);
+});

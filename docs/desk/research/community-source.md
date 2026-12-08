@@ -28,7 +28,7 @@
 
 | 要做什麼 | 方法 | 限制 |
 |---|---|---|
-| 單篇文章 | 一般 HTTP 讀 `/forum/article/<id>` 的 JSON-LD | 只驗證了時間、作者連結、`isAccessibleForFree: true` |
+| 單篇文章 | 一般 HTTP 讀 `/forum/article/<id>` 的 JSON-LD | 不用執行頁面腳本就有時間、作者連結、全文（`DiscussionForumPosting.text`）；`isAccessibleForFree: true` 在另一個 `NewsArticle` 區塊 |
 | 個股清單（首屏） | `/forum/stock/<代號>`，資料嵌在 `window.__NUXT__` | 需要執行頁面腳本；每檔約十則 |
 | 個股清單（往回翻） | 瀏覽器捲動，網站自己呼叫 `/api/mach/api/Article/Stocks/<代號>/AllLatest` | 這是未公開的內部 API，帶網站發給匿名訪客的授權標頭，隨時可能改 |
 
@@ -46,7 +46,7 @@
 | [190757017](https://www.cmoney.tw/forum/article/190757017) | B | 2026-12-07 23:25:30 | 541 | 200 |
 | [190757025](https://www.cmoney.tw/forum/article/190757025) | A | 2026-12-07 23:26:05 | 1,534 | 200 |
 
-三則的頁面資料時間與 JSON-LD 一致。全文長度取自頁面內嵌資料；JSON-LD 本身沒有放全文。
+三則的頁面資料時間與 JSON-LD 一致。全文長度按 UTF-16 字元計；頁面內嵌資料與 JSON-LD `DiscussionForumPosting.text` 的長度相同。
 
 ### App 與付費會員
 
