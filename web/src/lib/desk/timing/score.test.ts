@@ -207,3 +207,27 @@ test('a flat high-low range in the latest KD windows is a gap', () => {
   assert.equal(kd.points, null);
   assert.match(kd.gap!.reason, /flat high-low range/u);
 });
+
+test('rubric boundaries: margin +10% is partial, zero net flow scores 0, volume ratio exactly 1.2 is full', () => {
+  const list = bars(260, rising, (i) => (i === 259 ? 1_200 : 1_000));
+  const zeroFlows = flows(list, 0, 0);
+  const marginPoints = (start: number, end: number) => byName(scoreTiming({ bars: list, index: [], flows: zeroFlows, margin: margin(list, start, end) }), 'margin_change_20d');
+  // Exactly +10% sits inside the partial band (<= +10%), with any lot base.
+  for (const [start, end] of [[1_000, 1_100], [3_000, 3_300], [700, 770]]) {
+    const item = marginPoints(start, end);
+    assert.equal(item.rawValue, 0.1);
+    assert.equal(item.points, DESK_POLICY.technical.points.margin_change[1], `${start} -> ${end} is +10%`);
+  }
+  assert.equal(marginPoints(1_000, 1_101).points, 0, 'just above +10% is chasing');
+  assert.equal(marginPoints(1_000, 1_000).points, 10, 'unchanged margin is full');
+  assert.equal(marginPoints(0, 5).rawValue, 'from_zero');
+  assert.equal(marginPoints(0, 5).points, 0);
+
+  const result = scoreTiming({ bars: list, index: [], flows: zeroFlows, margin: margin(list, 1_000, 900) });
+  for (const name of ['foreign_net_5d', 'foreign_net_20d', 'trust_net_5d', 'trust_net_20d']) {
+    assert.equal(byName(result, name).rawValue, 0);
+    assert.equal(byName(result, name).points, 0, `${name}: net must be > 0`);
+  }
+  assert.equal(byName(result, 'volume_ratio').rawValue, 1.2);
+  assert.equal(byName(result, 'volume_ratio').points, 5);
+});
