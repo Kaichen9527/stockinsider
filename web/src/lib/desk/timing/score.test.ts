@@ -1,10 +1,10 @@
 /** Timing score: components with raw values and points, chips gaps without re-weighting, the 240-bar floor and the reference plan. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { macd } from 'indicatorts';
+import { kdj, macd } from 'indicatorts';
 import { addCalendarDays } from '../core/time.ts';
 import { DESK_POLICY } from '../core/policy.ts';
-import { referencePlan, scoreTiming, TIMING_MAX_SCORE, type FlowSession, type MarginSession, type TimingBar } from './score.ts';
+import { latestKd, referencePlan, scoreTiming, TIMING_MAX_SCORE, type FlowSession, type MarginSession, type TimingBar } from './score.ts';
 
 const START = '2025-01-01';
 
@@ -169,4 +169,41 @@ test('reference plan: zone [max(close - ATR, MA20), close], stop = close - 2 x A
   assert.equal(result.plan!.entryZone.high, list.at(-1)!.close);
   assert.ok(result.plan!.stop.price < result.plan!.entryZone.low);
   assert.equal(result.plan!.stop.atrDays, 14);
+});
+
+test('exactly 240 bars is scored with every technical component computable', () => {
+  const list = bars(240, rising);
+  const result = scoreTiming({ bars: list, index: index(list, () => 100), flows: flows(list, 1, 1), margin: margin(list, 100, 90) });
+  assert.equal(result.state, 'scored');
+  assert.deepEqual(result.components.filter((item) => item.points === null).map((item) => item.name), []);
+  assert.ok(result.plan);
+});
+
+test('latestKd equals indicatorts kdj(9,3,3) on clean data', () => {
+  const list = bars(262, (i) => 100 + 10 * Math.sin(i / 7) + i * 0.1);
+  const highs = list.map((bar) => bar.high + (bar.date.endsWith('5') ? 0.7 : 0));
+  const lows = list.map((bar) => bar.low);
+  const closes = list.map((bar) => bar.close);
+  const reference = kdj(highs, lows, closes, { rPeriod: 9, kPeriod: 3, dPeriod: 3 });
+  const latest = latestKd(highs, lows, closes, DESK_POLICY.technical.kd)!;
+  assert.ok(Math.abs(latest.k - reference.k.at(-1)!) < 1e-9);
+  assert.ok(Math.abs(latest.d - reference.d.at(-1)!) < 1e-9);
+});
+
+test('a one-price session early in the history does not turn KD into a gap', () => {
+  // indicatorts kdj keeps running sums: a flat first bar (high = low) makes RSV 0/0 and
+  // would poison every later K and D, silently costing the stock the KD points.
+  const list = bars(262, rising).map((bar, i) => (i === 0 ? { ...bar, high: bar.close, low: bar.close } : bar));
+  assert.ok(Number.isNaN(kdj(list.map((bar) => bar.high), list.map((bar) => bar.low), list.map((bar) => bar.close)).k.at(-1)));
+  const result = scoreTiming({ bars: list, index: index(list, () => 100), flows: flows(list, 1, 1), margin: margin(list, 100, 90) });
+  const kd = byName(result, 'kd_');
+  assert.notEqual(kd.points, null);
+  assert.equal(kd.gap, undefined);
+});
+
+test('a flat high-low range in the latest KD windows is a gap', () => {
+  const list = bars(262, rising).map((bar, i) => (i >= 262 - 9 ? { ...bar, high: 200, low: 200, close: 200 } : bar));
+  const kd = byName(scoreTiming({ bars: list, index: index(list, () => 100), flows: [], margin: [] }), 'kd_');
+  assert.equal(kd.points, null);
+  assert.match(kd.gap!.reason, /flat high-low range/u);
 });

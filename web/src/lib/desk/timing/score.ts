@@ -1,7 +1,8 @@
 /**
  * Technical and chips timing score for one stock (spec: desk-technical-timing). Pure.
  *
- * Formulas reuse `indicatorts` (MACD, KDJ, RSI, SMA) and the Wilder ATR adapter,
+ * Formulas reuse `indicatorts` (MACD, RSI, SMA; KD = its `kdj` definition on the
+ * latest windows, see `latestKd`) and the Wilder ATR adapter,
  * the volume-ratio definition of `technical-features-v2.ts`, and the transparent
  * "trend / relative strength / foreign and trust 5- and 20-day net" rules of
  * `vnext/launch-score-rules.ts`. That module pulls gate code transitively, so the
@@ -12,7 +13,7 @@
  * stock with missing chips can score at most the points of what is present.
  * Scores are rule-derived research signals, not probabilities.
  */
-import { kdj, macd, rsi, sma } from 'indicatorts';
+import { macd, rsi, sma } from 'indicatorts';
 import { wilderAtr } from '../../technical-indicator-adapter.ts';
 import { DESK_POLICY } from '../core/policy.ts';
 import type { IsoDate } from '../core/time.ts';
@@ -107,6 +108,31 @@ function last(values: readonly number[], warmUp: number): number | null {
   if (values.length < warmUp) return null;
   const value = values.at(-1);
   return finite(value) ? value : null;
+}
+
+/**
+ * Latest K and D of indicatorts `kdj` (K = SMA(RSV, kDays), D = SMA(K, dDays)),
+ * computed from the full-window RSVs the latest values depend on (the last
+ * `rsvDays + kDays + dDays - 2` bars). `kdj` keeps running sums, so one flat
+ * high-low window anywhere in the history (a one-price session at the start of
+ * the series is enough) yields a NaN RSV that would poison every later K and D.
+ * Null only when a window inside that dependency range is flat.
+ */
+export function latestKd(highs: readonly number[], lows: readonly number[], closes: readonly number[], config: { rsvDays: number; kDays: number; dDays: number }): { k: number; d: number } | null {
+  const { rsvDays, kDays, dDays } = config;
+  const rsvCount = kDays + dDays - 1;
+  if (closes.length < rsvDays + rsvCount - 1) return null;
+  const rsv: number[] = [];
+  for (let end = closes.length - rsvCount; end < closes.length; end += 1) {
+    const highest = Math.max(...highs.slice(end - rsvDays + 1, end + 1));
+    const lowest = Math.min(...lows.slice(end - rsvDays + 1, end + 1));
+    if (!(highest > lowest)) return null;
+    rsv.push((100 * (closes[end] - lowest)) / (highest - lowest));
+  }
+  const kSeries = sma(rsv, { period: kDays }).slice(kDays - 1);
+  const k = kSeries.at(-1);
+  const d = sma(kSeries, { period: dDays }).at(-1);
+  return finite(k) && finite(d) ? { k, d } : null;
 }
 
 function median(values: readonly number[]): number | null {
@@ -224,12 +250,11 @@ function technicalComponents(bars: readonly TimingBar[], index: readonly DatedCl
   }
 
   // KD: K above D, not overbought.
-  const k = kdj(highs, lows, closes, { rPeriod: p.kd.rsvDays, kPeriod: p.kd.kDays, dPeriod: p.kd.dDays });
-  const kValue = last(k.k, p.kd.rsvDays + p.kd.kDays);
-  const dValue = last(k.d, p.kd.rsvDays + p.kd.kDays + p.kd.dDays);
+  const kd = latestKd(highs, lows, closes, p.kd);
   const kdName = `kd_${p.kd.rsvDays}_${p.kd.kDays}_${p.kd.dDays}`;
-  if (kValue === null || dValue === null) out.push(component('kd', kdName, 'technical', null, gap('prices', 'kd_not_computable: flat high-low range')));
+  if (kd === null) out.push(component('kd', kdName, 'technical', null, gap('prices', 'kd_not_computable: flat high-low range')));
   else {
+    const { k: kValue, d: dValue } = kd;
     const grade = kValue > dValue + EPSILON ? (kValue < p.kdOverboughtAt ? 'full' : 'partial') : 'none';
     out.push(component('kd', kdName, 'technical', round(kValue, 2), grade, `K ${num(kValue, 1)} / D ${num(dValue, 1)}`));
   }
