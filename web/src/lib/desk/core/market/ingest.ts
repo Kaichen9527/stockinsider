@@ -310,7 +310,8 @@ export class MarketIngest {
   /**
    * TWSE-reported closures close both boards. The TPEx lane can reach such a day
    * before TWSE declares it, leaving `gap` documents that would be retried
-   * forever; turn them into `no_session` (rows stay empty, attempts are kept).
+   * forever, and TPEx limits derived from the prior day's quotes for a day that
+   * had no session; turn both into `no_session` (rows dropped, attempts kept).
    */
   private reconcileClosures(dates: Iterable<IsoDate>) {
     for (const date of dates) {
@@ -318,20 +319,25 @@ export class MarketIngest {
         for (const dataset of DAILY_DATASETS) {
           if (board === 'TWSE' && dataset === 'prices') continue;
           const rel = dailyPath(dataset, board, date);
-          if (peekMarketDoc(this.dataDir, rel)?.status !== 'gap') continue;
+          const peek = peekMarketDoc(this.dataDir, rel);
+          const derivedForClosedDay = peek?.status === 'complete' && peek.authority === 'official_derived';
+          if (peek?.status !== 'gap' && !derivedForClosedDay) continue;
           const existing = readMarketDoc(this.dataDir, rel);
           const base = { ...this.baseDoc(dataset, board, date, date), attempts: existing?.attempts ?? [] };
           const doc = this.gapDoc(base, null, 'no_session', 'exchange_reported_no_session', 'TWSE reported no session on this scheduled trading day (unscheduled closure; applies to both boards)', base.attempts);
           writeMarketDoc(this.dataDir, rel, doc);
           const at = this.gaps.findIndex((gap) => gap.dataset === dataset && gap.board === board && gap.period === date);
+          const entry = this.counts[`${dataset}/${board}`];
           if (at >= 0) {
             // Counted as a gap earlier in this run: move it to no_session.
             this.gaps.splice(at, 1);
-            const entry = this.counts[`${dataset}/${board}`];
             if (entry?.gap) entry.gap -= 1;
             this.count(dataset, board, 'no_session');
+          } else if (derivedForClosedDay && this.attempted.has(rel) && entry?.complete) {
+            entry.complete -= 1;
+            this.count(dataset, board, 'no_session');
           }
-          this.notes.push(`${dataset}/${board} ${date}: gap reclassified as no_session (TWSE-reported closure).`);
+          this.notes.push(`${dataset}/${board} ${date}: ${derivedForClosedDay ? 'derived limits' : 'gap'} reclassified as no_session (TWSE-reported closure).`);
         }
       }
     }

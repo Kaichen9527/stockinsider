@@ -221,6 +221,22 @@ test('a TWSE-reported closure also closes TPEx: no permanent TPEx gap, and TPEx 
   assert.deepEqual(limits.summary, { derivedFrom: { dataset: 'prices', board: 'TPEx', date: '2026-12-03' } });
 });
 
+test('QA STOCK-502: TPEx limits derived for a day TWSE later reports closed are not kept as complete rows', async () => {
+  const { dataDir, run } = setup({ closed: ['2026-12-04'] });
+  // TPEx lane reaches 12-04 first: limits of 12-04 derive from 12-03 quotes before TWSE declares the closure.
+  await run();
+  const sameRun = doc(dataDir, dailyPath('limits', 'TPEx', '2026-12-04'));
+  assert.equal(sameRun.status, 'no_session', 'closure must cover TPEx limits too (spec: every dataset of both boards)');
+  assert.deepEqual(sameRun.rows, []);
+  // A store left by an earlier version (complete derived limits on a closure day) is repaired on the next run.
+  writeMarketDoc(dataDir, dailyPath('limits', 'TPEx', '2026-12-04'), { ...sameRun, status: 'complete', authority: 'official_derived', provider: 'tpex', rows: [{ symbol: '6488' }], rowCount: 1, gap: undefined } as MarketDoc);
+  const second = await run();
+  const repaired = doc(dataDir, dailyPath('limits', 'TPEx', '2026-12-04'));
+  assert.equal(repaired.status, 'no_session');
+  assert.deepEqual(repaired.rows, []);
+  assert.deepEqual(second.gaps, []);
+});
+
 test('FinMind is used only after an official failure, with a token in a header, and is labelled', async () => {
   const { exchange, dataDir, run } = setup();
   const token = 'test-token-should-never-be-stored';
