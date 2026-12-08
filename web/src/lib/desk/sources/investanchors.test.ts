@@ -23,6 +23,7 @@ import {
   CATALOG_PAGE2,
   CATALOG_PAGE2_URL,
   CATALOG_URL,
+  HOME_PAGE,
   LOGIN_FORM,
   MASTER,
 } from './investanchors-fixtures.test-fixture.ts';
@@ -221,6 +222,35 @@ test('a session that expires between articles keeps what was read and opens noth
   assert.deepEqual(h.loads, [CATALOG_URL, CATALOG_PAGE2_URL, A3, A2]);
   assert.deepEqual(readInvestanchorsArticles(h.dataDir).map((record) => record.id), ['17700000000003']);
   assert.equal(h.closed(), 1, 'the browser is closed on the way out');
+});
+
+test('an expired session that sends an article to the home page stops with login_required and stores nothing from it', async () => {
+  const h = harness({ pages: { ...SITE, [A2]: { finalUrl: 'https://investanchors.com/', html: HOME_PAGE } } });
+  const [line] = await syncInvestanchors(h.context);
+  assert.equal(line.ok, false);
+  assert.match(line.detail, /login_required: session not logged in at article 17700000000002; stopped after 1 new article/u);
+  assert.deepEqual(h.loads, [CATALOG_URL, CATALOG_PAGE2_URL, A3, A2], 'no article after the expired one');
+  assert.deepEqual(readInvestanchorsArticles(h.dataDir).map((record) => record.id), ['17700000000003']);
+  assert.equal(fs.existsSync(path.join(h.dataDir, 'sources/investanchors/raw/17700000000002.json')), false);
+  const [again] = await syncInvestanchors(h.context);
+  assert.match(again.detail, /login_required: session expired .*not retried, nothing opened/u);
+});
+
+test('an expired session that sends the catalog to the home page reports login_required, not a page change', async () => {
+  const h = harness({ pages: { ...SITE, [CATALOG_URL]: { finalUrl: 'https://investanchors.com/', html: HOME_PAGE } } });
+  const [line] = await syncInvestanchors(h.context);
+  assert.match(line.detail, /login_required: session not logged in at catalog/u);
+  assert.deepEqual(h.loads, [CATALOG_URL]);
+});
+
+test('an article redirected to another member page is a failure for that article, never stored under its id', async () => {
+  const h = harness({ pages: { ...SITE, [A2]: { finalUrl: A1, html: ARTICLE1 } } });
+  const [line] = await syncInvestanchors(h.context);
+  assert.equal(line.ok, false);
+  assert.match(line.detail, /problems: 17700000000002:article_redirected/u);
+  const ids = readInvestanchorsArticles(h.dataDir).map((record) => record.id);
+  assert.deepEqual(ids, ['17700000000001', '17700000000003']);
+  assert.equal(readInvestanchorsState(h.dataDir).failed['17700000000002']?.reason, 'article_redirected');
 });
 
 test('a failing article is recorded, skipped for the rest of the day and retried on a later day', async () => {

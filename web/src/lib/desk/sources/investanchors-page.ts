@@ -230,10 +230,34 @@ const PAYWALL_WEAK = /會員(?:專屬|限定|才能)|成為會員|訂閱方案|�
 /** A real article is far longer than a paywall teaser. */
 const MIN_ARTICLE_CHARS = 200;
 
+/** Member area: only a logged-in session is kept on these paths. */
+const MEMBER_PATH = /^\/user(?:\/|$)/u;
+
+const trimSlash = (pathname: string) => pathname.replace(/\/+$/u, '') || '/';
+
+/**
+ * Whether a member page was redirected out of the member area (to the home
+ * page, another public page or another host). A logged-out session is sent
+ * there instead of a login route, so this counts as "logged out".
+ */
+export function redirectedOutOfMemberArea(load: PageLoad): boolean {
+  let requested: URL;
+  let final: URL;
+  try {
+    requested = new URL(load.requestedUrl);
+    final = new URL(load.finalUrl);
+  } catch {
+    return false;
+  }
+  if (!isInvestanchorsUrl(requested.toString()) || !MEMBER_PATH.test(requested.pathname)) return false;
+  if (!isInvestanchorsUrl(final.toString())) return true;
+  return trimSlash(final.pathname) !== trimSlash(requested.pathname) && !MEMBER_PATH.test(final.pathname);
+}
+
 /**
  * Whether a page load means the session is not (or no longer) logged in:
- * 401/403, a redirect to a login route, a password field, or a paywall teaser
- * without an article body.
+ * 401/403, a redirect to a login route or out of the member area, a password
+ * field, or a paywall teaser without an article body.
  */
 export function detectLoginRequired(load: PageLoad, kind: 'catalog' | 'article'): boolean {
   if (load.status === 401 || load.status === 403) return true;
@@ -242,6 +266,7 @@ export function detectLoginRequired(load: PageLoad, kind: 'catalog' | 'article')
   } catch {
     /* keep checking the page */
   }
+  if (redirectedOutOfMemberArea(load)) return true;
   if (/<input\b[^>]*\btype\s*=\s*["']?password\b/iu.test(load.html)) return true;
   if (kind === 'catalog') {
     const text = htmlToLines(load.html);

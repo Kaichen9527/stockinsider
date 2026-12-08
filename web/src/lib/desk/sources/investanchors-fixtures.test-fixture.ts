@@ -58,6 +58,9 @@ export const ARTICLE1 = chrome(`<main><h1>合成一：舊文</h1>${FILLER}<p>沒
 /** A logged-out article: paywall teaser, no body. */
 export const PAYWALL = chrome(`<h1>金像電(2368)：營運簡評</h1><div class="vip_content"><p>本文為會員專屬內容，請先登入後觀看完整內容。</p></div>`);
 
+/** The public home page a logged-out member link may be redirected to (no form, no paywall words, long text). */
+export const HOME_PAGE = chrome(`<main><h1>合成首頁</h1>${FILLER}${FILLER}</main>`);
+
 /** A login form (the reader must never touch it). */
 export const LOGIN_FORM = chrome(`<form action="/users/sign_in"><input type="email" name="email"><input type="password" name="password"><button>登入</button></form>`);
 

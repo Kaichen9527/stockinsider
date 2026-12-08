@@ -26,6 +26,7 @@ import { evaluateMention } from './freshness.ts';
 import { extractArticle, type ArticleExtraction } from './investanchors-extract.ts';
 import {
   INVESTANCHORS_CATALOG_URL,
+  articleRef,
   detectLoginRequired,
   isInvestanchorsUrl,
   parseArticlePage,
@@ -230,9 +231,12 @@ export async function syncInvestanchors(context: InvestanchorsContext): Promise<
       keepPending();
       const loaded = await load(entry.url);
       if (detectLoginRequired(loaded, 'article')) throw new LoginRequired(`article ${entry.id}`);
-      const article = loaded.status !== null && loaded.status >= 400 ? null : parseArticlePage(loaded.html, entry.url);
+      const httpFailed = loaded.status !== null && loaded.status >= 400;
+      // Landing on another member page (still logged in) is not this article.
+      const redirected = !httpFailed && articleRef(loaded.finalUrl)?.id !== entry.id;
+      const article = httpFailed || redirected ? null : parseArticlePage(loaded.html, entry.url);
       if (!article || !article.text) {
-        const reason = loaded.status !== null && loaded.status >= 400 ? `http_${loaded.status}` : 'article_unparsed';
+        const reason = httpFailed ? `http_${loaded.status}` : redirected ? 'article_redirected' : 'article_unparsed';
         state.failed[entry.id] = { at: context.now().toISOString(), reason };
         failures.push(`${entry.id}:${reason}`);
         saveState();

@@ -14,6 +14,7 @@ import {
   CATALOG_PAGE2,
   CATALOG_PAGE2_URL,
   CATALOG_URL,
+  HOME_PAGE,
   LOGIN_FORM,
   PAYWALL,
 } from './investanchors-fixtures.test-fixture.ts';
@@ -74,6 +75,23 @@ test('login wall: 401/403, login redirect, password field, or a paywall teaser w
   assert.equal(detectLoginRequired(load(LOGIN_FORM, A3), 'article'), true);
   assert.equal(detectLoginRequired(load(PAYWALL, A3), 'article'), true);
   assert.equal(detectLoginRequired(load(PAYWALL, CATALOG_URL), 'catalog'), true);
+});
+
+test('login wall: a member page redirected out of the member area (home page or another host) is logged out', () => {
+  const home = 'https://investanchors.com/';
+  assert.equal(detectLoginRequired(load(HOME_PAGE, A3, { finalUrl: home }), 'article'), true, 'home page after an article link');
+  assert.equal(detectLoginRequired(load(HOME_PAGE, CATALOG_URL, { finalUrl: home }), 'catalog'), true, 'home page after the catalog');
+  assert.equal(
+    detectLoginRequired(load(HOME_PAGE, A3, { finalUrl: 'https://accounts.example.com/o/oauth2/auth?x=1' }), 'article'),
+    true,
+    'single sign-on on another host',
+  );
+  assert.equal(detectLoginRequired(load(ARTICLE3, A3, { finalUrl: `${A3}/` }), 'article'), false, 'a trailing slash is the same page');
+  assert.equal(
+    detectLoginRequired(load(CATALOG_PAGE1, A3, { finalUrl: CATALOG_URL }), 'article'),
+    false,
+    'staying in the member area is still logged in',
+  );
 });
 
 test('helpers: article refs are https 定錨 member paths only; dates are validated', () => {
