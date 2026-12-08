@@ -7,7 +7,12 @@
 import { DESK_POLICY_VERSION } from '../core/policy.ts';
 import { DESK_DATA_DIR_ENV, DeskDataDirError, ensureDeskDataDir, resolveDeskDataDir } from '../core/data-dir.ts';
 import { createTradingCalendar } from '../core/calendar.ts';
-import { taipeiDate } from '../core/time.ts';
+import { isIsoDate, taipeiDate } from '../core/time.ts';
+import { DEFAULT_BACKFILL_TRADING_DAYS, runMarketIngest, type IngestReport } from '../core/market/ingest.ts';
+import { loadMarketCalendar, summarizeMarketData } from '../core/market/read.ts';
+import { FINMIND_TOKEN_ENV } from '../core/market/finmind-fallback.ts';
+import { DAILY_DATASETS, MONTHLY_DATASETS, MARKET_BOARDS, type MarketDataset } from '../core/market/types.ts';
+import type { MarketBoard } from '../core/types.ts';
 import {
   DESK_LOGIN_STATE_DIR_ENV,
   ensureSiteProfileDir,
@@ -74,6 +79,8 @@ const doctor: DeskCommand = {
     try {
       const dir = resolveDeskDataDir({ env: context.env });
       context.stdout(`data dir: ${dir} (ok; nothing written)`);
+      const official = loadMarketCalendar(dir);
+      if (official.closedDatesKnown) context.stdout(`latest closed trading day (official calendar): ${official.latestClosedTradingDay(context.now())}`);
       return 0;
     } catch (error) {
       if (error instanceof DeskDataDirError) {
@@ -168,7 +175,12 @@ const sources: DeskCommand = {
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
-  planned('ingest', 'Fetch full-market daily data and backfill 250 days', 'STOCK-502'),
+  {
+    name: 'ingest',
+    summary: `Fetch full-market daily data and backfill ${DEFAULT_BACKFILL_TRADING_DAYS} trading days (resumable); \`ingest status\` shows coverage`,
+    plannedBy: null,
+    run: (context) => runIngestCommand(context),
+  },
   planned('run', 'Run the daily funnel and write report.json / report.md', 'STOCK-513'),
   sources,
   login,
@@ -176,6 +188,137 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   planned('outcomes', 'Update 5/20/60-day outcomes of listed stocks', 'STOCK-519'),
   planned('schedule', 'Generate (never install) the launchd plist', 'STOCK-518'),
 ];
+
+const INGEST_USAGE = [
+  'Usage: npm run desk -- ingest [--days N] [--end YYYY-MM-DD] [--datasets a,b] [--boards TWSE,TPEx]',
+  '                               [--max-requests N] [--no-retry-gaps] [--retry-fallback] [--quiet]',
+  '       npm run desk -- ingest status [--days N] [--end YYYY-MM-DD]',
+  `Datasets: ${[...DAILY_DATASETS, ...MONTHLY_DATASETS].join(', ')}`,
+].join('\n');
+
+interface IngestArgs {
+  status: boolean;
+  days: number;
+  end?: string;
+  datasets?: MarketDataset[];
+  boards?: MarketBoard[];
+  maxRequests?: number;
+  retryGaps: boolean;
+  retryFallback: boolean;
+  quiet: boolean;
+}
+
+export function parseIngestArgs(args: readonly string[]): IngestArgs | string {
+  const out: IngestArgs = { status: false, days: DEFAULT_BACKFILL_TRADING_DAYS, retryGaps: true, retryFallback: false, quiet: false };
+  const rest = [...args];
+  if (rest[0] === 'status') {
+    out.status = true;
+    rest.shift();
+  }
+  const value = (flag: string) => {
+    const next = rest.shift();
+    if (next === undefined || next.startsWith('--')) throw new Error(`${flag} needs a value`);
+    return next;
+  };
+  const positiveInt = (flag: string, raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < 1) throw new Error(`${flag} must be a positive integer`);
+    return parsed;
+  };
+  try {
+    while (rest.length) {
+      const flag = rest.shift()!;
+      if (flag === '--days') out.days = positiveInt(flag, value(flag));
+      else if (flag === '--end') {
+        out.end = value(flag);
+        if (!isIsoDate(out.end)) throw new Error('--end must be YYYY-MM-DD');
+      } else if (flag === '--datasets') {
+        const all: readonly string[] = [...DAILY_DATASETS, ...MONTHLY_DATASETS];
+        const list = value(flag).split(',').map((item) => item.trim()).filter(Boolean);
+        const bad = list.filter((item) => !all.includes(item));
+        if (bad.length) throw new Error(`unknown dataset(s): ${bad.join(', ')}`);
+        out.datasets = list as MarketDataset[];
+      } else if (flag === '--boards') {
+        const list = value(flag).split(',').map((item) => item.trim()).filter(Boolean);
+        const bad = list.filter((item) => !(MARKET_BOARDS as readonly string[]).includes(item));
+        if (bad.length) throw new Error(`unknown board(s): ${bad.join(', ')} (use TWSE, TPEx)`);
+        out.boards = list as MarketBoard[];
+      } else if (flag === '--max-requests') out.maxRequests = positiveInt(flag, value(flag));
+      else if (flag === '--no-retry-gaps') out.retryGaps = false;
+      else if (flag === '--retry-fallback') out.retryFallback = true;
+      else if (flag === '--quiet') out.quiet = true;
+      else throw new Error(`unknown option ${flag}`);
+    }
+  } catch (error) {
+    return (error as Error).message;
+  }
+  if (out.days > 2_000) return '--days must be at most 2000';
+  return out;
+}
+
+function printIngestReport(context: DeskCommandContext, report: IngestReport) {
+  context.stdout(`window: ${report.window.start} .. ${report.window.end} (${report.window.tradingDays} trading days; official calendar: ${report.window.closedDatesKnown ? 'yes' : 'NO'})`);
+  context.stdout(`requests: ${report.requests}${report.stopped ? ` — stopped: ${report.stopped} (re-run to resume)` : ''}`);
+  for (const [key, counts] of Object.entries(report.counts).sort()) {
+    context.stdout(`  ${key.padEnd(24)} ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  }
+  if (report.gaps.length) {
+    context.stdout(`gaps (${report.gaps.length}, stored as explicit gap documents, retried next run):`);
+    for (const gap of report.gaps.slice(0, 30)) context.stdout(`  ${gap.dataset}/${gap.board} ${gap.period}: ${gap.reason}`);
+    if (report.gaps.length > 30) context.stdout(`  ... ${report.gaps.length - 30} more`);
+  }
+  for (const note of report.notes) context.stdout(`note: ${note}`);
+}
+
+async function runIngestCommand(context: DeskCommandContext): Promise<number> {
+  const parsed = parseIngestArgs(context.args);
+  if (typeof parsed === 'string') {
+    context.stderr(`desk ingest: ${parsed}`);
+    context.stderr(INGEST_USAGE);
+    return 2;
+  }
+  let dataDir;
+  try {
+    dataDir = parsed.status ? resolveDeskDataDir({ env: context.env }) : ensureDeskDataDir({ env: context.env });
+  } catch (error) {
+    if (error instanceof DeskDataDirError) {
+      context.stderr(`data dir: ${error.message}`);
+      return 1;
+    }
+    throw error;
+  }
+  if (parsed.status) {
+    const calendar = loadMarketCalendar(dataDir);
+    const end = parsed.end ?? calendar.latestClosedTradingDay(context.now());
+    const window = calendar.lastTradingDays(end, parsed.days);
+    context.stdout(`data dir: ${dataDir}`);
+    context.stdout(`window: ${window[0]} .. ${window.at(-1)} (${window.length} trading days; official calendar: ${calendar.closedDatesKnown ? 'yes' : 'NO — run ingest first'})`);
+    context.stdout('dataset/board            files complete fallback no_session gap missing  earliest..latest           rows(latest)');
+    for (const row of summarizeMarketData(dataDir, window)) {
+      context.stdout(
+        `  ${`${row.dataset}/${row.board}`.padEnd(22)} ${String(row.files).padStart(5)} ${String(row.complete).padStart(8)} ${String(row.completeFallback).padStart(8)} ${String(row.noSession).padStart(10)} ${String(row.gap).padStart(3)} ${String(row.missing).padStart(7)}  ${`${row.earliest ?? '-'}..${row.latest ?? '-'}`.padEnd(26)} ${row.latestRows ?? '-'}`,
+      );
+      for (const gap of row.gapPeriods.slice(0, 5)) context.stdout(`      gap ${gap}`);
+      if (row.gapPeriods.length > 5) context.stdout(`      ... ${row.gapPeriods.length - 5} more gaps`);
+    }
+    return 0;
+  }
+  const report = await runMarketIngest({
+    dataDir,
+    now: context.now,
+    endDate: parsed.end,
+    days: parsed.days,
+    datasets: parsed.datasets,
+    boards: parsed.boards,
+    retryGaps: parsed.retryGaps,
+    retryFallback: parsed.retryFallback,
+    maxRequests: parsed.maxRequests,
+    finMindToken: context.env[FINMIND_TOKEN_ENV]?.trim() || null,
+    log: parsed.quiet ? undefined : context.stdout,
+  });
+  printIngestReport(context, report);
+  return 0;
+}
 
 function runHelp(context: DeskCommandContext): number {
   const width = Math.max(...DESK_COMMANDS.map((command) => command.name.length));
