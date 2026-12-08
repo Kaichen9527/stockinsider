@@ -313,6 +313,60 @@ test('disposition and suspension status are read back per symbol and date', asyn
   assert.equal(tradingStatusOn('9960', '2026-04-28', dispositions, suspensions).suspension?.suspendedFrom, null, 'start unknown, still shown');
 });
 
+test('review STOCK-502: a finished TWSE suspension month with a still-open suspension is re-queried once a day until it resumes', async () => {
+  const { exchange, dataDir, run } = setup();
+  const open = {
+    stat: 'OK',
+    fields: ['編號', '證券代號', '證券名稱', '暫停交易日期', '暫停交易時間', '恢復交易日期', '恢復交易時間'],
+    data: [[1, '2314', '台揚', '115/11/10', '8:00', '', '']],
+  };
+  exchange.overrides.set('TWTAWU', () => open);
+  await run();
+  const novemberPath = 'market/monthly/suspension/TWSE/2026-11.json';
+  const stored = doc(dataDir, novemberPath);
+  assert.equal(stored.coversThrough, '2026-11-30', 'a finished month');
+  assert.equal((stored.rows[0] as { resumedOn: string | null }).resumedOn, null);
+  const november = () => exchange.requests.filter((r) => r.url.includes('TWTAWU') && r.url.includes('startDate=20261101')).length;
+  assert.equal(november(), 1);
+
+  // Same Taipei day: no re-query (re-runs stay request-free).
+  await run();
+  assert.equal(november(), 1);
+
+  // Next day: the open row makes the finished month stale; the resumption is picked up.
+  exchange.overrides.clear();
+  exchange.clock.now += 24 * 3600_000;
+  await run({ endDate: END });
+  assert.equal(november(), 2);
+  assert.equal((doc(dataDir, novemberPath).rows[0] as { resumedOn: string | null }).resumedOn, '2026-11-11');
+  const suspensions = loadSuspensionEvents(dataDir);
+  assert.equal(tradingStatusOn('2314', '2026-12-04', [], suspensions).suspension, null, 'no longer frozen as suspended');
+
+  // Once resumed, the finished month is final again.
+  exchange.clock.now += 24 * 3600_000;
+  await run({ endDate: END });
+  assert.equal(november(), 2);
+});
+
+test('review STOCK-502: a newer TPEx suspension gap file does not hide the last complete snapshot', async () => {
+  const { dataDir, run } = setup();
+  await run();
+  const root = path.join(dataDir, 'market', 'monthly', 'suspension', 'TPEx');
+  const snapshot = readMarketDoc(dataDir, 'market/monthly/suspension/TPEx/2026-12.json');
+  assert.equal(snapshot?.status, 'complete');
+  fs.renameSync(path.join(root, '2026-12.json'), path.join(root, '2026-11.json'));
+  writeMarketDoc(dataDir, 'market/monthly/suspension/TPEx/2026-12.json', {
+    ...snapshot!,
+    period: '2026-12',
+    status: 'gap',
+    rows: [],
+    rowCount: 0,
+    gap: { reason: 'official_blocked', detail: 'blocked', tries: 1, firstSeenAt: snapshot!.generatedAt },
+  } as MarketDoc);
+  const suspensions = loadSuspensionEvents(dataDir);
+  assert.ok(tradingStatusOn('1799', '2026-12-07', [], suspensions).suspension, 'older complete TPEx snapshot still answers');
+});
+
 test('a calendar that cannot be loaded stops the run before any market request', async () => {
   const { exchange, run } = setup();
   exchange.overrides.set('holidaySchedule', () => new Response('<html>blocked</html>'));

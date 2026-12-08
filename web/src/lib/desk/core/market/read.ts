@@ -70,11 +70,12 @@ export function loadSuspensionEvents(dataDir: DeskDataDir): SuspensionEvent[] {
   const seen = new Set<string>();
   const out: SuspensionEvent[] = [];
   for (const board of MARKET_BOARDS) {
-    // Newest TPEx snapshot first; it supersedes older snapshots of the same year.
+    // TPEx: only the newest *complete* snapshot (it supersedes older ones of the same year); a newer gap
+    // file from a failed fetch must not hide it.
     const months = listMonthlyDocs(dataDir, 'suspension', board);
-    for (const month of board === 'TPEx' ? months.slice(0, 1) : months) {
-      const doc = readMarketDoc<SuspensionEvent>(dataDir, monthlyPath('suspension', board, month));
-      if (doc?.status !== 'complete') continue;
+    const docs = months.map((month) => readMarketDoc<SuspensionEvent>(dataDir, monthlyPath('suspension', board, month)));
+    const complete = docs.filter((doc): doc is MarketDoc<SuspensionEvent> => doc?.status === 'complete');
+    for (const doc of board === 'TPEx' ? complete.slice(0, 1) : complete) {
       for (const event of doc.rows) {
         const key = `${event.symbol}|${event.suspendedFrom}|${event.resumedOn}`;
         if (!seen.has(key)) {

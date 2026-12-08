@@ -55,6 +55,7 @@ import {
   type MonthlyDataset,
   type ParseResult,
   type PriceRow,
+  type SuspensionEvent,
 } from './types.ts';
 
 export const DEFAULT_BACKFILL_TRADING_DAYS = 250;
@@ -544,7 +545,16 @@ export class MarketIngest {
     // The index only has rows for trading days: need the last trading day on or before min(month end, end).
     const needThrough =
       dataset === 'index' ? this.calendar.shiftTradingDays(last < end ? last : end, 0) : last < today ? last : today;
-    if (existing?.status === 'complete' && (existing.coversThrough ?? '') >= needThrough) {
+    // A stored TWSE suspension month with a still-open suspension (resumedOn null) is stale even when it
+    // covers the whole month: the resumption is published later. Re-query at most once per Taipei day
+    // until every row has resumed, so same-day re-runs still make no request.
+    const openSuspension =
+      dataset === 'suspension' &&
+      board === 'TWSE' &&
+      existing?.status === 'complete' &&
+      (existing.generatedAt ?? '').slice(0, 10) < today &&
+      (existing.rows as SuspensionEvent[]).some((row) => row.resumedOn === null);
+    if (existing?.status === 'complete' && (existing.coversThrough ?? '') >= needThrough && !openSuspension) {
       this.count(dataset, board, 'skipped');
       return 'skipped';
     }
