@@ -145,3 +145,58 @@ test('breadth reuses a 20-day average, matching the policy value', () => {
   // `breadthForRoster` has the 20 built in; a policy change must also change that call.
   assert.equal(DESK_POLICY.market.breadthMaDays, 20);
 });
+
+// ---------------------------------------------------------------- QA boundaries (STOCK-503)
+
+test('`normal` starts exactly at the policy score; one point less is `reduced`', () => {
+  // TAIEX up (+3), TPEx down (-3), neutral breadth: the remaining points come from optional factors.
+  const base = inputs(1, { tpex: trend(-1), breadth: { numerator: 500, observed: 1000, eligible: 1000 }, marketPe: [], futures: [] });
+  const atLine = classifyExposure(base);
+  assert.equal(atLine.score, DESK_POLICY.market.normalMinScore);
+  assert.equal(atLine.level, 'normal');
+  const below = classifyExposure({ ...base, margin: [] });
+  assert.equal(below.score, DESK_POLICY.market.normalMinScore - 1);
+  assert.equal(below.level, 'reduced');
+});
+
+test('futures open interest scores only from a change of the full threshold', () => {
+  const { futuresChangeContracts: threshold, futuresChangeDays: days } = DESK_POLICY.market;
+  const points = (change: number) =>
+    factor(classifyExposure(inputs(1, { futures: series((i) => -50_000 + (change / days) * i) })), '外資台指期').points;
+  assert.equal(points(threshold), 1);
+  assert.equal(points(threshold - 5), 0);
+  assert.equal(points(-threshold), -1);
+  assert.equal(points(-(threshold - 5)), 0);
+});
+
+test('overseas bars older than the stale limit are gaps; too few indices drop the whole group', () => {
+  const stale = trend(1).filter((bar) => bar.date <= SESSIONS.at(-12)!);
+  const call = classifyExposure(inputs(1, { overseas: Object.fromEntries(OVERSEAS_INDICES.map((index) => [index.id, stale])) }));
+  assert.equal(call.level, 'normal');
+  assert.match(call.gaps.find((gap) => gap.dataset === 'overseas_nikkei')!.reason, /too old/u);
+  assert.equal(factor(call, '海外指數合計').points, null);
+  assert.equal(call.confidence, 1 - DESK_POLICY.market.confidencePenaltyOptional);
+
+  const two = classifyExposure(inputs(1, { overseas: { nikkei: trend(1), kospi: trend(1) } }));
+  assert.ok(two.gaps.some((gap) => gap.dataset === 'overseas' && /only 2\/5/u.test(gap.reason)));
+  assert.equal(two.confidence, 1 - DESK_POLICY.market.confidencePenaltyOptional);
+});
+
+test('market P/E: too few observations is a gap; the top of the range counts against', () => {
+  const short = classifyExposure(inputs(1, { marketPe: series((i) => 15 + i / 100).slice(-(DESK_POLICY.market.peMinObservations - 1)) }));
+  assert.ok(short.gaps.some((gap) => gap.dataset === 'valuation' && /observations/u.test(gap.reason)));
+  const expensive = classifyExposure(inputs(1, { marketPe: series((i) => 15 + i / 100) }));
+  assert.equal(factor(expensive, '大盤本益比').points, -1);
+});
+
+test('breadth coverage exactly at the minimum is trusted', () => {
+  const eligible = 1000;
+  const observed = eligible * DESK_POLICY.market.breadthMinCoverage;
+  const call = classifyExposure(inputs(1, { breadth: { numerator: Math.round(observed * 0.7), observed, eligible } }));
+  assert.notEqual(call.level, 'unknown');
+  assert.equal(factor(call, '市場寬度').points, 2);
+});
+
+test('sessions that do not end on the trading date are refused', () => {
+  assert.throws(() => classifyExposure(inputs(1, { sessions: SESSIONS.slice(0, -1) })), /sessions_must_end_on_trading_date/u);
+});
