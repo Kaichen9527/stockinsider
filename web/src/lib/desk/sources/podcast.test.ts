@@ -286,3 +286,36 @@ test('`desk sources podcast` passes the local tools through the CLI', async () =
   assert.match(out.join('\n'), /^FAIL podcast:gooaye {2}股癌: stock_master_unavailable/mu);
   assert.deepEqual(h.calls.transcribe, []);
 });
+
+test('a missing local transcriber is found before any audio is downloaded', async () => {
+  const h = harness();
+  const tools = h.context.podcastTools!;
+  const [line] = await syncPodcasts(
+    {
+      ...h.context,
+      podcastTools: {
+        ...tools,
+        checkTranscriber() {
+          throw new Error('whisper_model_missing: /nowhere');
+        },
+      },
+    },
+    { shows: [SHOW], maxNewTranscriptions: 3 },
+  );
+  assert.equal(line.ok, false);
+  assert.match(line.detail, /transcription_skipped:whisper_model_missing: \/nowhere/u);
+  assert.deepEqual(h.requested.filter((url) => url.includes('audio.example.test')), [], 'no audio fetched');
+  assert.deepEqual(h.calls.transcribe, []);
+  // The earlier transcript is still imported: conversion does not need the model.
+  assert.deepEqual(episodes(h.context.dataDir).map((record) => record.episode), [717]);
+});
+
+test('one unreadable stored transcript is reported and the other episodes are kept', async () => {
+  const h = harness();
+  await syncPodcasts(h.context, { shows: [SHOW], maxNewTranscriptions: 1 });
+  fs.writeFileSync(path.join(h.context.dataDir, 'sources/podcast/transcripts/gooaye/g719.json'), '{"broken');
+  const [line] = await syncPodcasts(h.context, { shows: [SHOW], maxNewTranscriptions: 0 });
+  assert.equal(line.ok, false);
+  assert.match(line.detail, /stored g719\.json:/u);
+  assert.deepEqual(episodes(h.context.dataDir).map((record) => record.episode), [717]);
+});

@@ -72,6 +72,8 @@ export interface TranscriptSegment {
 }
 
 export interface PodcastLocalTools {
+  /** Throws when this machine cannot transcribe; checked before any audio is downloaded. */
+  checkTranscriber?(): void;
   transcribe(audioFile: string): Promise<{ model: string; segments: TranscriptSegment[] }>;
   toTraditional(texts: string[]): Promise<string[]>;
 }
@@ -402,7 +404,17 @@ export async function syncPodcasts(context: SourceContext, options: PodcastSyncO
         .filter((item) => Date.parse(item.publishedAt) >= cutoff && !hasTranscript(item.guid))
         .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
       let transcribed = 0;
-      for (const item of missing.slice(0, maxNew)) {
+      let queue = missing.slice(0, maxNew);
+      if (queue.length) {
+        try {
+          tools.checkTranscriber?.();
+        } catch (error) {
+          // No runtime (e.g. external disk unmounted): do not download audio for nothing.
+          problems.push(`transcription_skipped:${error instanceof Error ? error.message : String(error)}`);
+          queue = [];
+        }
+      }
+      for (const item of queue) {
         const label = item.episode ? `EP${item.episode}` : item.guid;
         const audioRelative = audioPath(show.id, item.guid);
         const audioFile = resolveDeskPath(context.dataDir, audioRelative);
@@ -433,10 +445,19 @@ export async function syncPodcasts(context: SourceContext, options: PodcastSyncO
       const records: PodcastEpisodeRecord[] = [];
       const dir = resolveDeskPath(context.dataDir, transcriptDir(show.id));
       for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).filter((file) => file.endsWith('.json')).sort() : []) {
-        const stored = readJson<StoredTranscript>(context.dataDir, `${transcriptDir(show.id)}/${name}`, null as never);
+        let stored: StoredTranscript;
+        let segments: TranscriptSegment[];
+        try {
+          stored = readJson<StoredTranscript>(context.dataDir, `${transcriptDir(show.id)}/${name}`, null as never);
+          if (!stored || typeof stored.guid !== 'string') throw new Error('transcript_bad_record');
+          segments = validateSegments(stored.segments);
+        } catch (error) {
+          // One damaged file must not hide the show's other episodes.
+          problems.push(`stored ${name}:${error instanceof Error ? error.message : String(error)}`);
+          continue;
+        }
         const item = byGuid.get(stored.guid);
         const before = previous.get(stored.guid);
-        const segments = validateSegments(stored.segments);
         records.push({
           show: show.id,
           guid: stored.guid,
@@ -564,6 +585,7 @@ export function createLocalPodcastTools(env: Record<string, string | undefined>)
     }
   };
   return {
+    checkTranscriber: () => ready(true),
     async transcribe(audioFile) {
       ready(true);
       const parsed = JSON.parse(await runHelper(python, ['transcribe', audioFile, modelDir], childEnv, TRANSCRIBE_TIMEOUT_MS)) as {
