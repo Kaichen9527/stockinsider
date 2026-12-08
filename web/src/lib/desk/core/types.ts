@@ -219,6 +219,8 @@ export interface DeskReport extends DeskDocumentMeta {
   sourceHealth: SourceHealthReportLine[];
   /** Policy version and trading date of every step document the report was built from. */
   inputs: Record<string, { tradingDate: TradingDate; policyVersion: string; generatedAt: string } | null>;
+  /** Trading day of the snapshot entries/exits are compared against; null on the first run. */
+  previousDate: TradingDate | null;
   entered: SnapshotMembership[];
   exited: SnapshotMembership[];
   gaps: DataGap[];

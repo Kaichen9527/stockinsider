@@ -25,7 +25,7 @@ npm run desk -- run [--date YYYY-MM-DD] [--offline] [--sources telegram,investan
 
 ## 快照與進退榜
 
-- 與「交易日之前最近一份快照」比，同一天重跑結果相同。
+- 與「交易日之前最近一份快照」比，同一天重跑結果相同。報告的 `previousDate` 記錄比對的是哪一天；沒有更早的快照時為 `null`，`report.md` 標明「首份快照」，今日在榜者皆記為進榜。
 - 續留者保留最初進榜日；新進者 `since` = 當日。
 - 退榜者記錄退榜日與第一個沒過的關卡：`launched`、`valuation`、`valuation_gate`、`timing`、`tradable`，或 `rank`（通過全部關卡但排在名額外）。
 

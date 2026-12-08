@@ -28,6 +28,19 @@ test('no stock passes: empty Top 10 and the shortfall names the exclusion count 
   assert.match(renderDailyReport(report), /今日沒有股票通過全部關卡/u);
 });
 
+test('first run vs. an unchanged list: the entry/exit section never claims a comparison that did not happen', () => {
+  const first = composeDailyReport(inputs([{ symbol: '2001', upside: 0.05 }])).report;
+  assert.equal(first.previousDate, null);
+  const firstMd = renderDailyReport(first);
+  assert.match(firstMd, /首份快照/u);
+  assert.doesNotMatch(firstMd, /與前一份快照相同/u);
+
+  const previous = { ...meta('desk-snapshot'), tradingDate: PREV, kind: 'desk-snapshot', previousDate: null, members: [], entered: [], exited: [] } as unknown as DeskSnapshot;
+  const same = composeDailyReport(inputs([{ symbol: '2001', upside: 0.05 }], { previousSnapshot: previous })).report;
+  assert.equal(same.previousDate, PREV);
+  assert.match(renderDailyReport(same), /比對 2026-12-04 快照。\n與前一份快照相同，無進退榜。/u);
+});
+
 test('one stock passes: listed alone with rank 1, shortfall still stated', () => {
   const { report } = composeDailyReport(inputs([{ symbol: '2330', upside: 0.2, score: 60 }]));
   assert.deepEqual(report.top10.map((entry) => [entry.rank, entry.symbol]), [[1, '2330']]);
@@ -143,7 +156,10 @@ test('snapshot keeps entry dates, and every exit records the date and the failed
   assert.match(reason('5006'), /時機排序第 12 名，名額 10 檔/u);
   assert.match(reason('5007'), /200 根，需 240 根/u);
   assert.deepEqual(report.exited, snapshot.exited);
+  assert.equal(report.previousDate, PREV);
   const markdown = renderDailyReport(report);
+  assert.match(markdown, /比對 2026-12-04 快照/u);
+  assert.doesNotMatch(markdown, /首份快照/u);
   assert.match(markdown, /退榜 5002 測試5002（2026-12-02 進榜，2026-12-07 退榜；關卡 valuation_gate）/u);
 });
 

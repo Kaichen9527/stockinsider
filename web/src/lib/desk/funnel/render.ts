@@ -69,7 +69,9 @@ export function renderDailyReport(report: DeskReport): string {
   }
 
   lines.push('## 進退榜', '');
-  if (!report.entered.length && !report.exited.length) lines.push('與前一份快照相同，無進退榜。');
+  if (report.previousDate === null) lines.push('首份快照：沒有更早的快照可比對，今日在榜者皆記為進榜。');
+  else lines.push(`比對 ${report.previousDate} 快照。`);
+  if (report.previousDate !== null && !report.entered.length && !report.exited.length) lines.push('與前一份快照相同，無進退榜。');
   for (const member of report.entered) lines.push(`- 進榜 ${member.symbol} ${member.name ?? ''}（第 ${member.rank} 名，${member.since}）`);
   for (const member of report.exited) lines.push(`- 退榜 ${member.symbol} ${member.name ?? ''}（${member.since} 進榜，${member.exitedOn} 退榜；關卡 ${member.failedGate}）：${member.reason.replace(/^退榜：/u, '')}`);
   lines.push('');

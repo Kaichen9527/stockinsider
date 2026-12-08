@@ -353,6 +353,7 @@ export function composeDailyReport(input: FunnelInputs): { report: DeskReport; s
     shortfall,
     sourceHealth: sourceHealthLines(input, policy.funnel.sourceHealthMaxAgeDays),
     inputs: Object.fromEntries(Object.entries(steps).map(([step, doc]) => [step, meta(doc)])),
+    previousDate: input.previousSnapshot?.tradingDate ?? null,
     entered,
     exited,
     gaps,
