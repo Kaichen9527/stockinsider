@@ -65,6 +65,8 @@ const DISPOSITION_LOOKBACK_MONTHS = 1;
 const SUSPENSION_LOOKBACK_MONTHS = 6;
 /** An exchange "no data" for a scheduled trading day older than this is an unscheduled closure (e.g. typhoon). */
 const NO_SESSION_SETTLE_DAYS = 2;
+/** `monthEndOnly`: sessions tried, newest first, when a month's last session yields no document. */
+const MONTH_END_FALLBACK_SESSIONS = 3;
 /** Consecutive blocked responses that stop a lane for this run. */
 const LANE_BLOCK_LIMIT = 3;
 /** Re-fetch the current / next year's holiday schedule when older than this. */
@@ -86,6 +88,12 @@ export interface IngestOptions {
   retryFallback?: boolean;
   /** Stop after this many acquisitions (retries excluded); the next run resumes. */
   maxRequests?: number;
+  /**
+   * Daily datasets only for the last trading day of each calendar month in the
+   * window (monthly datasets are skipped). Builds the month-end P/E history the
+   * anchored valuation samples, without fetching every day of five years.
+   */
+  monthEndOnly?: boolean;
   finMindToken?: string | null;
   log?: (line: string) => void;
 }
@@ -118,6 +126,14 @@ class BudgetExhausted extends Error {}
 
 function laneOf(board: MarketBoard): Lane {
   return board === 'TWSE' ? 'www.twse.com.tw' : 'www.tpex.org.tw';
+}
+
+/** Last date of each calendar month in `dates`, in the input order. */
+export function lastDatePerMonth(dates: readonly IsoDate[]): IsoDate[] {
+  const last = new Map<string, IsoDate>();
+  for (const date of dates) if (!last.has(date.slice(0, 7)) || date > last.get(date.slice(0, 7))!) last.set(date.slice(0, 7), date);
+  const keep = new Set(last.values());
+  return dates.filter((date) => keep.has(date));
 }
 
 function monthsBetween(fromMonth: string, toMonth: string): string[] {
@@ -637,6 +653,24 @@ export class MarketIngest {
       const push = (dataset: MarketDataset, period: string, run: () => Promise<TaskOutcome>) => {
         if (this.wants(dataset, board)) tasks.push({ lane, key: `${dataset}/${board}/${period}`, dataset, board, period, run });
       };
+      if (this.options.monthEndOnly) {
+        for (const date of lastDatePerMonth(this.windowDates).reverse()) {
+          // The scheduled last session can turn out closed (e.g. typhoon 2024-10-31): step back inside the month.
+          const candidates = this.windowDates.filter((day) => day.slice(0, 7) === date.slice(0, 7)).reverse().slice(0, MONTH_END_FALLBACK_SESSIONS);
+          for (const dataset of DAILY_DATASETS) {
+            push(dataset, date, async () => {
+              let outcome: TaskOutcome = 'gap';
+              for (const day of candidates) {
+                const result = await this.daily(dataset, board, day, { needDoc: true });
+                outcome = result.outcome;
+                if (outcome === 'deferred' || result.doc?.status === 'complete') break;
+              }
+              return outcome;
+            });
+          }
+        }
+        continue;
+      }
       for (const month of months) push('index', month, () => this.monthly('index', board, month, end));
       const dispositionMonths = monthsBetween(addCalendarMonths(`${start.slice(0, 7)}-01`, -DISPOSITION_LOOKBACK_MONTHS).slice(0, 7), endMonth).reverse();
       for (const month of dispositionMonths) push('disposition', month, () => this.monthly('disposition', board, month, end));

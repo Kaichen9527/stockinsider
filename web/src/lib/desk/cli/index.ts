@@ -26,6 +26,7 @@ import { DEFAULT_PODCAST_IMPORT_DIR, createLocalPodcastTools, type PodcastLocalT
 import { INVESTANCHORS_LOGIN_URL } from '../sources/investanchors-page.ts';
 import { runMarketRegime } from '../regime/run.ts';
 import { runLaunchedScan } from '../launched/run.ts';
+import { runValuation } from '../valuation/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
 /** Browser seams; the defaults load Playwright lazily. */
@@ -245,6 +246,36 @@ const launched: DeskCommand = {
   },
 };
 
+const VALUATION_USAGE = 'Usage: npm run desk -- valuation [--date YYYY-MM-DD]';
+
+const valuation: DeskCommand = {
+  name: 'valuation',
+  summary: 'Anchored valuation of the launched stocks: EPS x own P/E band, 15% base-upside gate (`valuation [--date YYYY-MM-DD]`)',
+  plannedBy: null,
+  run(context) {
+    const [flag, value, ...rest] = context.args;
+    if (context.args.length && (flag !== '--date' || !isIsoDate(value) || rest.length)) {
+      context.stderr(VALUATION_USAGE);
+      return 2;
+    }
+    try {
+      const dataDir = ensureDeskDataDir({ env: context.env });
+      const { document, jsonPath } = runValuation({ dataDir, now: context.now, date: value });
+      context.stdout(
+        `valuation ${document.tradingDate}: launched ${document.counts.launched}, promoted ${document.promoted.length} (base upside >= ${Math.round(document.gate * 100)}%), below gate ${document.belowGate.length}, momentum-only ${document.momentumOnly.length}`,
+      );
+      context.stdout(`P/E history: ${document.peHistory.monthEndsStored} month-ends stored (${document.peHistory.from ?? '-'}..${document.peHistory.to ?? '-'})`);
+      for (const gap of document.gaps) context.stdout(`gap ${gap.dataset}: ${gap.reason}`);
+      for (const error of document.inputErrors) context.stdout(`input error: ${error}`);
+      context.stdout(`written: ${jsonPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk valuation: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -257,6 +288,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   planned('run', 'Run the daily funnel and write report.json / report.md', 'STOCK-513'),
   market,
   launched,
+  valuation,
   sources,
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),
@@ -266,7 +298,8 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
 
 const INGEST_USAGE = [
   'Usage: npm run desk -- ingest [--days N] [--end YYYY-MM-DD] [--datasets a,b] [--boards TWSE,TPEx]',
-  '                               [--max-requests N] [--no-retry-gaps] [--retry-fallback] [--quiet]',
+  '                               [--max-requests N] [--no-retry-gaps] [--retry-fallback] [--month-end] [--quiet]',
+  '       --month-end: daily datasets for the last trading day of each month only (P/E history: --month-end --datasets valuation --days 1300)',
   '       npm run desk -- ingest status [--days N] [--end YYYY-MM-DD]',
   `Datasets: ${[...DAILY_DATASETS, ...MONTHLY_DATASETS].join(', ')}`,
 ].join('\n');
@@ -280,11 +313,12 @@ interface IngestArgs {
   maxRequests?: number;
   retryGaps: boolean;
   retryFallback: boolean;
+  monthEnd: boolean;
   quiet: boolean;
 }
 
 export function parseIngestArgs(args: readonly string[]): IngestArgs | string {
-  const out: IngestArgs = { status: false, days: DEFAULT_BACKFILL_TRADING_DAYS, retryGaps: true, retryFallback: false, quiet: false };
+  const out: IngestArgs = { status: false, days: DEFAULT_BACKFILL_TRADING_DAYS, retryGaps: true, retryFallback: false, monthEnd: false, quiet: false };
   const rest = [...args];
   if (rest[0] === 'status') {
     out.status = true;
@@ -322,6 +356,7 @@ export function parseIngestArgs(args: readonly string[]): IngestArgs | string {
       else if (flag === '--no-retry-gaps') out.retryGaps = false;
       else if (flag === '--retry-fallback') out.retryFallback = true;
       else if (flag === '--quiet') out.quiet = true;
+      else if (flag === '--month-end') out.monthEnd = true;
       else throw new Error(`unknown option ${flag}`);
     }
   } catch (error) {
@@ -388,6 +423,7 @@ async function runIngestCommand(context: DeskCommandContext): Promise<number> {
     retryGaps: parsed.retryGaps,
     retryFallback: parsed.retryFallback,
     maxRequests: parsed.maxRequests,
+    monthEndOnly: parsed.monthEnd,
     finMindToken: context.env[FINMIND_TOKEN_ENV]?.trim() || null,
     log: parsed.quiet ? undefined : context.stdout,
   });

@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { resolveDeskDataDir, type DeskDataDir } from '../data-dir.ts';
 import { createFakeExchange, type FakeExchange } from './fixtures/fake-exchange.ts';
-import { runMarketIngest, type IngestOptions } from './ingest.ts';
+import { lastDatePerMonth, runMarketIngest, type IngestOptions } from './ingest.ts';
 import { loadDispositionEvents, loadMarketCalendar, loadSuspensionEvents, summarizeMarketData, tradingStatusOn } from './read.ts';
 import { dailyPath, peekMarketDoc, readMarketDoc, writeMarketDoc } from './store.ts';
 import type { MarketDoc } from './types.ts';
@@ -378,4 +378,39 @@ test('invalid ranges are refused', async () => {
   const { run } = setup();
   await assert.rejects(run({ days: 0 }), /desk_ingest_days_invalid/u);
   await assert.rejects(run({ endDate: '2026-12-31' }), /desk_ingest_end_in_future/u);
+});
+
+test('--month-end fetches daily datasets only for the last trading day of each month and skips monthly datasets', async () => {
+  const { exchange, dataDir, run } = setup();
+  const report = await run({ days: 45, datasets: ['valuation'], monthEndOnly: true });
+  const calendar = loadMarketCalendar(dataDir);
+  const window = calendar.lastTradingDays(END, 45);
+  const expected = lastDatePerMonth(window);
+  assert.ok(expected.length >= 3 && expected.length < 45);
+  const requested = exchange.requests
+    .filter((r) => /BWIBBU_d|peQryDate/u.test(r.url))
+    .map((r) => (r.url.includes('BWIBBU_d') ? 'TWSE' : 'TPEx'));
+  assert.equal(requested.filter((board) => board === 'TWSE').length, expected.length);
+  assert.equal(requested.filter((board) => board === 'TPEx').length, expected.length);
+  assert.ok(!exchange.requests.some((r) => /MI_5MINS_HIST|indexInfo|punish|TWTAWU|disposal|spendi|MI_INDEX/u.test(r.url)), 'no monthly or other daily dataset');
+  for (const date of window) {
+    const stored = readMarketDoc(dataDir, dailyPath('valuation', 'TWSE', date));
+    assert.equal(stored !== null, expected.includes(date), `${date}: stored only when it is a month-end`);
+  }
+  assert.equal(report.stopped, null);
+});
+
+test('lastDatePerMonth keeps the latest date of each month in the given order', () => {
+  assert.deepEqual(lastDatePerMonth(['2026-12-07', '2026-12-04', '2026-11-30', '2026-11-27', '2026-10-30']), ['2026-12-07', '2026-11-30', '2026-10-30']);
+  assert.deepEqual(lastDatePerMonth(['2026-10-29', '2026-10-30', '2026-11-02']), ['2026-10-30', '2026-11-02']);
+});
+
+test('--month-end steps back inside the month when the last scheduled session was closed (typhoon)', async () => {
+  const { dataDir, run } = setup({ closed: ['2026-11-30'] });
+  await run({ days: 10, datasets: ['valuation'], monthEndOnly: true });
+  for (const board of ['TWSE', 'TPEx'] as const) {
+    assert.notEqual(readMarketDoc(dataDir, dailyPath('valuation', board, '2026-11-30'))?.status, 'complete');
+    assert.equal(readMarketDoc(dataDir, dailyPath('valuation', board, '2026-11-27'))?.status, 'complete', `${board}: November still has a month-end print`);
+    assert.equal(readMarketDoc(dataDir, dailyPath('valuation', board, '2026-11-26')), null, 'no further step back once a print is stored');
+  }
 });

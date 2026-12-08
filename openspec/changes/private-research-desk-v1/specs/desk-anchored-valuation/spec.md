@@ -15,6 +15,18 @@ The system SHALL compute bear, base and bull target prices as scenario forward E
 - **WHEN** fewer than 48 historical P/E points exist
 - **THEN** the system outputs `valuation: null` with reason `insufficient_pe_history`
 
+#### Scenario: P/E observations are month-ends
+- **WHEN** the P/E band is built
+- **THEN** one observation is the official P/E on the last stored trading day of a calendar month within the policy window (default 60 months), so 48 observations means four years; daily prints inside a month are not extra observations, months with a blank P/E (trailing EPS ≤ 0) are counted and excluded, and the band's sample size and date range are shown
+
+#### Scenario: EPS bases are kept apart
+- **WHEN** an EPS is chosen for the scenarios
+- **THEN** it is exactly one of a full fiscal year, the next four adjacent quarters, or (mechanical fallback) the trailing four quarters implied by the same day's official close and P/E; a single quarter, half year or year-to-date figure is never annualised, and an EPS derived from income uses a share count of the same period
+
+#### Scenario: Trailing EPS that is not a fair forward proxy
+- **WHEN** no usable source estimate exists and the trailing EPS changed by more than the policy limit (default ±50%) against the official print about 12 months earlier, or that earlier print is missing or blank
+- **THEN** the system outputs `valuation: null` with reason `trailing_eps_unstable` or `trailing_eps_unverified`, names forward EPS as the missing input, and shows the change it measured
+
 ### Requirement: Keep Source Estimates Separate From Mechanical Estimates
 The system SHALL store source-provided estimates (定錨 articles, broker summaries) as separate labelled rows carrying their EPS, P/E, publication date and citation, and SHALL prefer a source estimate over the mechanical estimate only when it carries a dated, cited EPS.
 
@@ -25,6 +37,10 @@ The system SHALL store source-provided estimates (定錨 articles, broker summar
 #### Scenario: Source estimate without citation
 - **WHEN** a source states a target price but no EPS basis
 - **THEN** the system shows it as an unverified note and does not use it as the base case
+
+#### Scenario: Source estimate without a usable basis
+- **WHEN** a source EPS lacks a publication date, a link and quote, an estimate (not reported) basis, a forward annual period, or is older than the policy age limit (default 180 days)
+- **THEN** the system shows the row with the reason and uses the mechanical estimate instead
 
 ### Requirement: Gate Promotion on Base-Case Upside
 The system SHALL promote a launched stock to the timing stage only when its base-case upside versus the latest close is at least 15%, and SHALL list stocks without a computable valuation as momentum-only and ineligible for the Top 10.

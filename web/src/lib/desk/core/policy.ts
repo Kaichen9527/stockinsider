@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.2.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.4.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -113,10 +113,31 @@ const policy = {
     bearPercentile: 25,
     basePercentile: 50,
     bullPercentile: 75,
-    /** Minimum historical P/E observations; fewer => `insufficient_pe_history`. */
+    /**
+     * Minimum historical P/E observations; fewer => `insufficient_pe_history`.
+     * One observation = the official P/E on the last stored trading day of a
+     * calendar month (see `peSampling`), so 48 = four years of month-ends.
+     */
     minPeObservations: 48,
+    /** `month_end`: one P/E per calendar month (daily prints are not independent observations). */
+    peSampling: 'month_end',
+    /** Own-history window read for the P/E band (calendar months ending at the trading date). */
+    peHistoryMonths: 60,
     /** Base-case upside vs latest close required to leave valuation stage (fraction). */
     minBaseUpside: 0.15,
+    /** A source estimate (定錨 / broker / owner worksheet) older than this is shown but not used. */
+    sourceEstimateMaxAgeDays: 180,
+    /** From this calendar month on, the forward fiscal year is next year (Jan..Jun => this year). */
+    forwardYearSwitchMonth: 7,
+    /**
+     * The trailing (exchange-implied) EPS stands in for forward EPS only when it is
+     * stable: |TTM EPS / TTM EPS ~12 months earlier - 1| <= this. Peak-cycle or
+     * one-off earnings otherwise make "TTM x median P/E" a fake upside.
+     */
+    trailingEpsMaxYoyChange: 0.5,
+    /** Compare against the stored print closest before asOf - N months, at most `trailingEpsCompareToleranceDays` older. */
+    trailingEpsCompareMonths: 12,
+    trailingEpsCompareToleranceDays: 10,
   },
 
   /** Technical and chips timing (desk-technical-timing). */

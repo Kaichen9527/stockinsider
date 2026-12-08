@@ -76,7 +76,8 @@ test('`npm run desk -- help` works end to end through the package script', () =>
 
 test('ingest argument parsing: defaults, flags and refusals', async () => {
   const { parseIngestArgs } = await import('./index.ts');
-  assert.deepEqual(parseIngestArgs([]), { status: false, days: 250, retryGaps: true, retryFallback: false, quiet: false });
+  assert.deepEqual(parseIngestArgs([]), { status: false, days: 250, retryGaps: true, retryFallback: false, monthEnd: false, quiet: false });
+  assert.equal((parseIngestArgs(['--month-end', '--datasets', 'valuation']) as { monthEnd: boolean }).monthEnd, true);
   assert.deepEqual(parseIngestArgs(['--days', '5', '--end', '2026-12-04', '--datasets', 'prices,limits', '--boards', 'TPEx', '--max-requests', '40', '--no-retry-gaps', '--quiet']), {
     status: false,
     days: 5,
@@ -86,6 +87,7 @@ test('ingest argument parsing: defaults, flags and refusals', async () => {
     maxRequests: 40,
     retryGaps: false,
     retryFallback: false,
+    monthEnd: false,
     quiet: true,
   });
   assert.equal((parseIngestArgs(['status']) as { status: boolean }).status, true);

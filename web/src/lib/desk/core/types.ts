@@ -6,6 +6,7 @@
  * Nothing here is a probability: scores are rule-derived research signals.
  */
 import type { IsoDate } from './time.ts';
+import type { EpsEstimate } from '../valuation/eps.ts';
 
 export type { IsoDate } from './time.ts';
 
@@ -93,6 +94,17 @@ export interface Valuation {
   epsSource: string;
   epsDate: TradingDate;
   peBand: { p25: number; p50: number; p75: number; sampleSize: number };
+  /** The EPS input in full: basis (fiscal year / next four quarters / trailing), period, citation. */
+  eps: EpsEstimate;
+  peBandRange: { from: TradingDate; to: TradingDate; sampling: 'month_end' };
+  /** Latest close the upside is measured against. */
+  close: number;
+  /** Base-case upside vs close (fraction). */
+  baseUpside: number;
+  /** Policy gate the upside was compared with (fraction). */
+  gate: number;
+  passesGate: boolean;
+  modelVersion: string;
 }
 
 export interface TimingComponent {
