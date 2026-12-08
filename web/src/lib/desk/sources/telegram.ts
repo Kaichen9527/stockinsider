@@ -75,7 +75,7 @@ export interface SourceContext {
 
 const postsPath = (channel: string) => `sources/telegram/posts/${channel}.json`;
 const rawPath = (channel: string) => `sources/telegram/raw/${channel}.json`;
-const HEALTH_PATH = 'sources/telegram/health.json';
+export const HEALTH_PATH = 'sources/telegram/health.json';
 
 function readJson<T>(dataDir: DeskDataDir, relative: string, fallback: T): T {
   const file = resolveDeskPath(dataDir, relative);

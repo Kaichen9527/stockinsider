@@ -28,7 +28,7 @@ test('unknown and not-yet-implemented commands exit non-zero with a clear messag
   const unknown = await capture(['nope']);
   assert.equal(unknown.code, 2);
   assert.match(unknown.err, /unknown command/u);
-  const planned = await capture(['run']);
+  const planned = await capture(['debate']);
   assert.equal(planned.code, 2);
   assert.match(planned.err, /not implemented yet \(planned in STOCK-/u);
 });

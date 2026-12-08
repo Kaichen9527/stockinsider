@@ -5,9 +5,9 @@
 import { resolveDeskPath } from '../core/data-dir.ts';
 import { taipeiTimestamp } from '../core/time.ts';
 import type { SourceHealthLine } from '../core/types.ts';
-import { INVESTANCHORS_SITE, syncInvestanchors } from './investanchors.ts';
-import { syncPodcasts } from './podcast.ts';
-import { syncTelegram, type SourceContext } from './telegram.ts';
+import { HEALTH_PATH as INVESTANCHORS_HEALTH_PATH, INVESTANCHORS_SITE, syncInvestanchors } from './investanchors.ts';
+import { HEALTH_PATH as PODCAST_HEALTH_PATH, syncPodcasts } from './podcast.ts';
+import { HEALTH_PATH as TELEGRAM_HEALTH_PATH, syncTelegram, type SourceContext } from './telegram.ts';
 
 export interface SourceConnector {
   id: string;
@@ -38,6 +38,16 @@ export const SOURCE_CONNECTORS: readonly SourceConnector[] = [
   { id: INVESTANCHORS_SITE, sync: investanchorsConnector },
   { id: 'podcast', sync: (context) => syncPodcasts(context) },
 ];
+
+/** Where each connector keeps the health lines of its last sync (read by the daily report). */
+export const SOURCE_HEALTH_FILES: ReadonlyArray<{ id: string; path: string }> = [
+  { id: 'telegram', path: TELEGRAM_HEALTH_PATH },
+  { id: INVESTANCHORS_SITE, path: INVESTANCHORS_HEALTH_PATH },
+  { id: 'podcast', path: PODCAST_HEALTH_PATH },
+];
+
+/** Sources in the spec without a connector yet; the report names them instead of staying silent. */
+export const PLANNED_SOURCES: ReadonlyArray<{ id: string; card: string }> = [{ id: 'ptt', card: 'STOCK-506' }];
 
 export async function runSourceSync(
   context: SourceContext,

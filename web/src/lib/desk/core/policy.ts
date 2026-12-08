@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.6.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.7.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -219,6 +219,8 @@ const policy = {
   /** Funnel and ranking (desk-funnel-ranking). */
   funnel: {
     topN: 10,
+    /** A source whose last sync check is older than N calendar days on the trading day is marked stale in the report. */
+    sourceHealthMaxAgeDays: 2,
   },
 
   /** Manual multi-role debate (desk-debate). */

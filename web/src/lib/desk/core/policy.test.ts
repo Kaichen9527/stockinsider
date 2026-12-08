@@ -19,6 +19,7 @@ test('policy carries the owner-approved thresholds', () => {
   assert.equal(DESK_POLICY.debate.maxStocksPerRun, 12);
   assert.equal(DESK_POLICY.debate.allowInScheduledRun, false);
   assert.equal(DESK_POLICY.funnel.topN, 10);
+  assert.equal(DESK_POLICY.funnel.sourceHealthMaxAgeDays, 2);
   assert.equal(DESK_POLICY.market.breadthCashBelow, 0.35);
   assert.deepEqual(DESK_POLICY.technical.macd, { fast: 12, slow: 26, signal: 9 });
   assert.equal(DESK_POLICY.technical.atrDays, 14);
@@ -53,7 +54,7 @@ test('policy is deeply frozen so no module can mutate a threshold at runtime', (
 test('policy edits must bump the version (values are pinned to a fingerprint)', () => {
   // When this fails you changed a threshold. Bump DESK_POLICY_VERSION in policy.ts and
   // update the pair below in the same commit so every report records the right version.
-  const PINNED = { version: 'desk-policy-v1.6.0', fingerprint: '46228d1a1b20dcc8a0a355e13700e02c336d2cb4488cc155a5b52e7208da0a99' };
+  const PINNED = { version: 'desk-policy-v1.7.0', fingerprint: 'ea2c29aa1b6d6085615c432a1213d769dfff54d9100dadb9c652cbf342fb7444' };
   const { version: _version, ...values } = DESK_POLICY;
   assert.equal(
     `${DESK_POLICY_VERSION}:${fingerprint(values)}`,

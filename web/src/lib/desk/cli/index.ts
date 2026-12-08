@@ -29,6 +29,7 @@ import { runLaunchedScan } from '../launched/run.ts';
 import { runValuation } from '../valuation/run.ts';
 import { runTiming } from '../timing/run.ts';
 import { runCheapValue } from '../cheap-value/run.ts';
+import { runDailyReport } from '../funnel/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
 /** Browser seams; the defaults load Playwright lazily. */
@@ -339,6 +340,95 @@ const cheapValue: DeskCommand = {
   },
 };
 
+const RUN_USAGE = 'Usage: npm run desk -- run [--date YYYY-MM-DD] [--offline] [--sources telegram,investanchors,podcast|all]';
+
+export function parseRunArgs(args: readonly string[]): { date?: string; offline: boolean; sources: string[] } | string {
+  const rest = [...args];
+  const out: { date?: string; offline: boolean; sources: string[] } = { offline: false, sources: [] };
+  while (rest.length) {
+    const flag = rest.shift();
+    if (flag === '--offline') out.offline = true;
+    else if (flag === '--date' && isIsoDate(rest[0]) && out.date === undefined) out.date = rest.shift();
+    else if (flag === '--sources' && rest[0] && !rest[0].startsWith('--')) {
+      const ids = rest.shift()!.split(',').map((id) => id.trim()).filter(Boolean);
+      const known = SOURCE_CONNECTORS.map((connector) => connector.id);
+      const wanted = ids.includes('all') ? known : ids;
+      const unknown = wanted.filter((id) => !known.includes(id));
+      if (unknown.length) return `unknown source "${unknown.join(', ')}" (sources: ${known.join(', ')}, all)`;
+      out.sources = wanted;
+    } else return RUN_USAGE;
+  }
+  if (out.offline && out.sources.length) return '--offline and --sources cannot be combined (source sync needs the network)';
+  return out;
+}
+
+const run: DeskCommand = {
+  name: 'run',
+  summary: 'Daily funnel: ingest -> market -> launched -> valuation -> timing -> cheap value; writes reports/<date>/report.{json,md} and snapshot.json (`run [--date] [--offline] [--sources ...]`)',
+  plannedBy: null,
+  async run(context) {
+    const parsed = parseRunArgs(context.args);
+    if (typeof parsed === 'string') {
+      context.stderr(`desk run: ${parsed}`);
+      if (parsed !== RUN_USAGE) context.stderr(RUN_USAGE);
+      return 2;
+    }
+    let dataDir;
+    try {
+      dataDir = ensureDeskDataDir({ env: context.env });
+    } catch (error) {
+      if (!(error instanceof DeskDataDirError)) throw error;
+      context.stderr(`data dir: ${error.message}`);
+      return 1;
+    }
+    const syncSources = parsed.sources.length
+      ? () => {
+          const loginStateDir = parsed.sources.includes(INVESTANCHORS_SITE) ? (loginStateDirOrReport(context) ?? undefined) : undefined;
+          return runSourceSync(
+            {
+              dataDir,
+              fetch: context.fetch,
+              now: context.now,
+              loginStateDir,
+              openInvestanchorsSession: context.browser.openSession,
+              podcastTools: context.podcastTools ?? createLocalPodcastTools(context.env),
+              podcastImportDir: context.env.DESK_PODCAST_IMPORT_DIR?.trim() || DEFAULT_PODCAST_IMPORT_DIR,
+            },
+            SOURCE_CONNECTORS.filter((connector) => parsed.sources.includes(connector.id)),
+          );
+        }
+      : undefined;
+    try {
+      const result = await runDailyReport({
+        dataDir,
+        now: context.now,
+        date: parsed.date,
+        offline: parsed.offline,
+        fetch: context.fetch,
+        finMindToken: context.env[FINMIND_TOKEN_ENV]?.trim() || null,
+        syncSources,
+        log: context.stdout,
+      });
+      const { report } = result;
+      context.stdout(
+        `report ${report.tradingDate} (${report.policyVersion}): market ${report.exposure.level}${report.referenceOnly ? ' (Top 10 reference only)' : ''}, Top ${report.thresholds.topN} listed ${report.top10.length}, watchlist ${report.watchlist.length}, momentum-only ${report.momentumOnly.length}, cheap value ${report.cheapValue.length}`,
+      );
+      for (const entry of report.top10) context.stdout(`${entry.rank}. ${entry.symbol} ${entry.name} timing ${entry.timingScore} base ${(entry.baseUpside! * 100).toFixed(1)}%`);
+      if (report.shortfall) context.stdout(report.shortfall);
+      for (const member of report.entered) context.stdout(`entered ${member.symbol}`);
+      for (const member of report.exited) context.stdout(`exited ${member.symbol} at ${member.failedGate}: ${member.reason}`);
+      context.stdout(`gaps: ${report.gaps.length}`);
+      context.stdout(`written: ${result.reportPath}`);
+      context.stdout(`written: ${result.markdownPath}`);
+      context.stdout(`written: ${result.snapshotPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk run: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -348,7 +438,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
     plannedBy: null,
     run: (context) => runIngestCommand(context),
   },
-  planned('run', 'Run the daily funnel and write report.json / report.md', 'STOCK-513'),
+  run,
   market,
   launched,
   valuation,

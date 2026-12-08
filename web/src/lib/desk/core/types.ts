@@ -126,14 +126,20 @@ export interface SourceMention {
   url?: string;
 }
 
+/** A Top 10 or momentum-only row. */
 export interface ReportEntry {
   symbol: Symbol4;
   name: string;
+  board: MarketBoard;
   launchTrigger: { type: LaunchTrigger; date: TradingDate } | null;
   /** `null` = not computable; the entry is then momentum-only. */
   valuation: Valuation | null;
   valuationNullReason?: string;
+  /** Base-case upside (fraction); null when valuation is null. */
+  baseUpside: number | null;
   timingScore: number | null;
+  /** Highest score the computable components could reach (gaps lower it). */
+  timingMaxAvailable: number | null;
   timing: TimingComponent[];
   entryZone: { low: number; high: number } | null;
   stop: { price: number; atr: number } | null;
@@ -141,6 +147,32 @@ export interface ReportEntry {
   /** Markers such as `wait: locked_limit_up`. */
   flags: string[];
   /** Reasons the stock is on this list; every entry and exit is explained. */
+  reasons: string[];
+  /** 1-based Top 10 rank; null outside the Top 10. */
+  rank: number | null;
+  /** First trading day of the current Top 10 stay; null outside the Top 10. */
+  since: TradingDate | null;
+  /** True when exposure is `cash`: listed for reference only. */
+  referenceOnly: boolean;
+}
+
+/** Source-mentioned but not launched. */
+export interface WatchlistReportEntry {
+  symbol: Symbol4;
+  name: string | null;
+  addedOn: TradingDate;
+  /** Why it has not launched (`no_trigger`, `turnover_below_floor`, `insufficient_history`, `no_price_data`). */
+  reason: string;
+  mentions: SourceMention[];
+}
+
+export interface CheapValueReportEntry {
+  symbol: Symbol4;
+  name: string;
+  board: MarketBoard;
+  pe: number;
+  peBand: { p25: number; sampleSize: number } | null;
+  launched: boolean | null;
   reasons: string[];
 }
 
@@ -151,33 +183,66 @@ export interface SourceHealthLine {
   detail: string;
 }
 
+/** Report-level source health: the stored sync line plus how old it is on the trading day. */
+export interface SourceHealthReportLine extends SourceHealthLine {
+  /** Calendar days between the check and the trading day; null when never checked. */
+  ageDays: number | null;
+  stale: boolean;
+}
+
+/**
+ * Funnel gates in order. A stock is excluded at the first gate it fails:
+ * `launched` (no trigger / turnover / history), `valuation` (null: momentum-only),
+ * `valuation_gate` (base upside below the gate), `timing` (insufficient bars),
+ * `tradable` (disposition / suspension / no quote), `rank` (outside the top N).
+ */
+export type FunnelGate = 'launched' | 'valuation' | 'valuation_gate' | 'timing' | 'tradable' | 'rank';
+
 /** `report.json`. */
 export interface DeskReport extends DeskDocumentMeta {
   kind: 'desk-report';
   exposure: ExposureCall;
   /** True when exposure is `cash`: the Top 10 is shown as reference only. */
   referenceOnly: boolean;
+  /** Policy values this report applied (the version alone does not show them). */
+  thresholds: { topN: number; minBaseUpside: number; minAverageTurnoverTwd: number; launchedWindowTradingDays: number; sourceHealthMaxAgeDays: number };
   top10: ReportEntry[];
-  watchlist: ReportEntry[];
+  watchlist: WatchlistReportEntry[];
   momentumOnly: ReportEntry[];
-  cheapValue: ReportEntry[];
+  cheapValue: CheapValueReportEntry[];
+  /** Stocks left at each stage, scanned -> top N. */
+  funnel: { scanned: number; launched: number; valued: number; passedValuationGate: number; timed: number; tradable: number; listed: number };
   /** How many stocks each gate excluded, by gate name. */
-  excludedByGate: Record<string, number>;
-  sourceHealth: SourceHealthLine[];
+  excludedByGate: Record<FunnelGate, number>;
+  /** Set when fewer than `topN` stocks pass every gate. */
+  shortfall: string | null;
+  sourceHealth: SourceHealthReportLine[];
+  /** Policy version and trading date of every step document the report was built from. */
+  inputs: Record<string, { tradingDate: TradingDate; policyVersion: string; generatedAt: string } | null>;
+  entered: SnapshotMembership[];
+  exited: SnapshotMembership[];
+  gaps: DataGap[];
 }
 
 export interface SnapshotMembership {
   symbol: Symbol4;
+  name?: string;
   rank: number | null;
   /** Why the symbol entered, stayed or left the list on this date. */
   reason: string;
+  /** First trading day of the stay. */
+  since?: TradingDate;
+  /** Trading day the symbol left (exits only). */
+  exitedOn?: TradingDate;
   /** Failed gate name when the symbol left. */
-  failedGate?: string;
+  failedGate?: FunnelGate;
 }
 
 /** Daily Top 10 snapshot (`snapshot.json`), kept to explain entries and exits. */
 export interface DeskSnapshot extends DeskDocumentMeta {
   kind: 'desk-snapshot';
+  /** Trading day of the snapshot this one continues; null on the first run. */
+  previousDate: TradingDate | null;
   members: SnapshotMembership[];
   entered: SnapshotMembership[];
   exited: SnapshotMembership[];

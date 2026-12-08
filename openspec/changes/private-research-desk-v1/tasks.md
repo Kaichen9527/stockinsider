@@ -26,7 +26,7 @@
 
 ## 5. Ranking, debate, report
 
-- [ ] 5.1 STOCK-513 Funnel: Top 10, watchlist, momentum-only list, daily snapshots, entry/exit reasons
+- [x] 5.1 STOCK-513 Funnel: Top 10, watchlist, momentum-only list, daily snapshots, entry/exit reasons — `desk run` writes `reports/<date>/report.{json,md}` + `snapshot.json`; policy `funnel.sourceHealthMaxAgeDays`
 - [x] 5.2 STOCK-515 研究: debate approach trial (TradingAgents reference, `claude -p`, `codex exec`, usage measurement)
 - [ ] 5.3 STOCK-516 Debate run: manual trigger, ≤ 12 stocks, usage accounting, stale-input flag
 - [ ] 5.4 STOCK-517 Local `/desk` page (seven tabs), loopback-only

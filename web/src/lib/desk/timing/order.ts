@@ -27,20 +27,23 @@ export interface OrderCandidate {
   timing: Pick<TimingResult, 'state' | 'score'> | null;
 }
 
-export function notOrderedReason(candidate: OrderCandidate): NotOrderedReason | null {
+/** `gate` defaults to the current policy; the daily report passes the policy it records. */
+export function notOrderedReason(candidate: OrderCandidate, gate: number = DESK_POLICY.valuation.minBaseUpside): NotOrderedReason | null {
   if (candidate.stage === 'momentum_only' || candidate.baseUpside === null) return 'valuation_null';
-  const gate = DESK_POLICY.valuation.minBaseUpside;
   if (candidate.stage !== 'promoted' || candidate.passesGate !== true || !(candidate.baseUpside >= gate)) return 'below_valuation_gate';
   if (!candidate.timing || candidate.timing.state !== 'scored' || candidate.timing.score === null) return 'insufficient_history';
   if (!candidate.top10Eligible) return 'not_top10_eligible';
   return null;
 }
 
-export function orderByTiming<T extends OrderCandidate>(candidates: readonly T[]): { ordered: T[]; notOrdered: Array<{ item: T; reason: NotOrderedReason }> } {
+export function orderByTiming<T extends OrderCandidate>(
+  candidates: readonly T[],
+  gate: number = DESK_POLICY.valuation.minBaseUpside,
+): { ordered: T[]; notOrdered: Array<{ item: T; reason: NotOrderedReason }> } {
   const ordered: T[] = [];
   const notOrdered: Array<{ item: T; reason: NotOrderedReason }> = [];
   for (const item of candidates) {
-    const reason = notOrderedReason(item);
+    const reason = notOrderedReason(item, gate);
     if (reason) notOrdered.push({ item, reason });
     else ordered.push(item);
   }

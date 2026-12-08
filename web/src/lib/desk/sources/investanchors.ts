@@ -95,7 +95,7 @@ const MAX_PENDING = 200;
 const DIR = 'sources/investanchors';
 const ARTICLES_PATH = `${DIR}/articles.json`;
 const STATE_PATH = `${DIR}/state.json`;
-const HEALTH_PATH = `${DIR}/health.json`;
+export const HEALTH_PATH = `${DIR}/health.json`;
 const rawPath = (id: string) => `${DIR}/raw/${id}.json`;
 
 function readJson<T>(dataDir: DeskDataDir, relative: string, fallback: T): T {

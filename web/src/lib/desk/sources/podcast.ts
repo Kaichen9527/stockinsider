@@ -131,7 +131,7 @@ interface StoredTranscript {
   segments: TranscriptSegment[];
 }
 
-const HEALTH_PATH = 'sources/podcast/health.json';
+export const HEALTH_PATH = 'sources/podcast/health.json';
 const episodesPath = (show: string) => `sources/podcast/episodes/${show}.json`;
 const transcriptDir = (show: string) => `sources/podcast/transcripts/${show}`;
 const fileKey = (guid: string) =>
