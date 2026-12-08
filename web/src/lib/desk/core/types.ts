@@ -110,8 +110,14 @@ export interface Valuation {
 export interface TimingComponent {
   name: string;
   rawValue: number | string | null;
+  /** Points awarded; null = gap (the points are not redistributed). */
   points: number | null;
   gap?: DataGap;
+  /** Points the component can award at most (from the policy). */
+  maxPoints?: number;
+  group?: 'technical' | 'chips' | 'launch';
+  /** Human-readable inputs behind `rawValue`, e.g. `K 72.1 / D 65.4`. */
+  detail?: string;
 }
 
 export interface SourceMention {
