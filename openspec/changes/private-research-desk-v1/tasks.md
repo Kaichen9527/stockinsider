@@ -21,7 +21,7 @@
 ## 4. Valuation and timing
 
 - [x] 4.1 STOCK-511 Anchored valuation: EPS × P/E three scenarios, 15% gate, source-estimate rows (month-end P/E band; `ingest --month-end`; trailing-EPS stability guard)
-- [ ] 4.2 STOCK-512 Technical and chips timing score (MACD, KD, RSI, MA stack, volume, ATR, relative strength; foreign/trust flows, margin)
+- [x] 4.2 STOCK-512 Technical and chips timing score (MACD, KD, RSI, MA stack, volume, ATR, relative strength; foreign/trust flows, margin) — `desk timing`; rubric in policy `technical`, orders valuation passers only
 - [ ] 4.3 STOCK-514 Cheap-value tab filter
 
 ## 5. Ranking, debate, report

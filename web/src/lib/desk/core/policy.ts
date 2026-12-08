@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.4.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.5.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -140,17 +140,66 @@ const policy = {
     trailingEpsCompareToleranceDays: 10,
   },
 
-  /** Technical and chips timing (desk-technical-timing). */
+  /**
+   * Technical and chips timing (desk-technical-timing). The score orders stocks
+   * that already passed the valuation gate; it never admits one. Max 100 points:
+   * technical 70 + chips 30. A component whose input is missing scores `null`
+   * (a gap) and its points are NOT redistributed to the others.
+   */
   technical: {
-    /** Minimum daily bars for a full score. */
+    /** Minimum daily bars (on one price basis) to compute anything; fewer => `insufficient_history`. */
     minBars: 240,
     macd: { fast: 12, slow: 26, signal: 9 },
     atrDays: 14,
-    /** Reference stop = entry reference - multiple x ATR. */
+    /** Reference stop = entry reference (latest close) - multiple x ATR. */
     atrStopMultiple: 2,
-    /** Chips windows (trading days) for foreign / investment-trust net flows. */
+    /** Reference entry zone = [max(close - multiple x ATR, MA20 when below close), close]. */
+    entryZoneAtrMultiple: 1,
+    /** Chips windows (trading days) for foreign / investment-trust net flows and the margin change. */
     chipsShortDays: 5,
     chipsLongDays: 20,
+    /** Trend: close vs the long MA, and the long MA's change over N sessions. */
+    trendMaDays: 200,
+    trendSlopeLookbackDays: 5,
+    /** Relative strength: stock return minus its board index return over N bars. */
+    relativeStrengthShortDays: 20,
+    relativeStrengthLongDays: 63,
+    /** KD (indicatorts kdj: RSV period, K and D smoothing). K > D below `kdOverboughtAt` = full points. */
+    kd: { rsvDays: 9, kDays: 3, dDays: 3 },
+    kdOverboughtAt: 80,
+    /** RSI: full points inside [low, high]; partial up to `rsiOverheatedAbove`. */
+    rsiDays: 14,
+    rsiFullLow: 50,
+    rsiFullHigh: 70,
+    rsiOverheatedAbove: 80,
+    /** MA stack: close > MA5 > MA20 > MA60, counted as ordered adjacent pairs (0..3). */
+    maStackDays: [5, 20, 60],
+    /** Volume ratio = latest volume / median of the last N volumes (technical-features-v2 definition). */
+    volumeMedianDays: 20,
+    volumeRatioMin: 1.2,
+    /** ATR(14) / close: at or below `low` full points, at or below `high` partial. */
+    atrRiskLowPct: 0.035,
+    atrRiskHighPct: 0.06,
+    /** Margin balance change over `chipsLongDays`: <= 0 full, <= this partial, above = chasing. */
+    marginChaseMaxPct: 0.1,
+    /** Points per component: [full, partial]; partial 0 = binary rule. */
+    points: {
+      trend_close_above_ma: [5, 0],
+      trend_ma_rising: [5, 0],
+      relative_strength_short: [5, 0],
+      relative_strength_long: [5, 0],
+      macd: [10, 5],
+      kd: [10, 5],
+      rsi: [10, 5],
+      ma_stack: [10, 5],
+      volume_ratio: [5, 0],
+      atr_risk: [5, 2],
+      foreign_net_short: [5, 0],
+      foreign_net_long: [5, 0],
+      trust_net_short: [5, 0],
+      trust_net_long: [5, 0],
+      margin_change: [10, 5],
+    },
   },
 
   /** Cheap-value tab (desk-funnel-ranking). */

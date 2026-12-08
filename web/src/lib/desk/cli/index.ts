@@ -27,6 +27,7 @@ import { INVESTANCHORS_LOGIN_URL } from '../sources/investanchors-page.ts';
 import { runMarketRegime } from '../regime/run.ts';
 import { runLaunchedScan } from '../launched/run.ts';
 import { runValuation } from '../valuation/run.ts';
+import { runTiming } from '../timing/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 
 /** Browser seams; the defaults load Playwright lazily. */
@@ -276,6 +277,39 @@ const valuation: DeskCommand = {
   },
 };
 
+const TIMING_USAGE = 'Usage: npm run desk -- timing [--date YYYY-MM-DD]';
+
+const timing: DeskCommand = {
+  name: 'timing',
+  summary: 'Technical and chips timing score, ordering only stocks that passed valuation (`timing [--date YYYY-MM-DD]`)',
+  plannedBy: null,
+  run(context) {
+    const [flag, value, ...rest] = context.args;
+    if (context.args.length && (flag !== '--date' || !isIsoDate(value) || rest.length)) {
+      context.stderr(TIMING_USAGE);
+      return 2;
+    }
+    try {
+      const dataDir = ensureDeskDataDir({ env: context.env });
+      const { document, jsonPath } = runTiming({ dataDir, now: context.now, date: value });
+      context.stdout(
+        `timing ${document.tradingDate}: passed valuation ${document.counts.promoted}, ordered ${document.ordered.length}, not ordered ${document.notOrdered.length}, chips gaps ${document.counts.chips_incomplete}; not scored ${document.notScored.length}`,
+      );
+      for (const item of document.ordered) {
+        const plan = item.timing.plan;
+        context.stdout(`${item.rank}. ${item.symbol} ${item.name} ${item.timing.score}/${item.timing.maxScore}${plan ? ` zone ${plan.entryZone.low}~${plan.entryZone.high} stop ${plan.stop.price} (research reference)` : ''}`);
+      }
+      for (const item of document.notOrdered) context.stdout(`not ordered ${item.symbol} ${item.name}: ${item.notOrderedReason}`);
+      for (const gap of document.gaps) context.stdout(`gap ${gap.dataset}: ${gap.reason}`);
+      context.stdout(`written: ${jsonPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk timing: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -289,6 +323,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   market,
   launched,
   valuation,
+  timing,
   sources,
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),
