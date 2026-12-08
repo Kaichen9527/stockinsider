@@ -123,6 +123,17 @@ test('preference: forward fiscal year first, then next four quarters, newest pub
   assert.equal(preferredSourceRow(rows.filter((row) => row.period !== '2027'), AS_OF)?.quote, 'n4q');
 });
 
+test('preference: the forward fiscal year written as a date range ranks as the forward fiscal year', () => {
+  const rows = judgeSourceRows(
+    [
+      input({ period: '2027-04-01..2028-03-31', publishedDate: '2026-12-01', quote: 'n4q newer' }),
+      input({ period: '2027-01-01..2027-12-31', publishedDate: '2026-11-01', quote: 'fy as range' }),
+    ],
+    AS_OF,
+  );
+  assert.equal(preferredSourceRow(rows, AS_OF)?.quote, 'fy as range');
+});
+
 test('定錨 extractions: one-stock sentences are attributed, multi-stock sentences are kept as ambiguous notes', () => {
   const article = {
     url: 'https://investanchors.com/user/vip_contents/test',

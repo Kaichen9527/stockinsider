@@ -124,6 +124,13 @@ test('gate: base upside 8% is not promoted; exactly 15% is', () => {
   assert.equal(at.valuation!.passesGate, true);
 });
 
+test('gate: an upside that only rounds to 15% (+14.996%) is not promoted', () => {
+  const peHistory = { observations: history(70), blankMonths: 0 }; // p50 = 20
+  const near = valueStock({ asOf: AS_OF, close: 100, peHistory, sourceRows: [], mechanical: mechanical(5.7498) }); // 114.996
+  assert.equal(near.valuation!.baseUpside, 0.15, 'displayed upside is rounded');
+  assert.equal(near.valuation!.passesGate, false, 'the gate uses the unrounded upside');
+});
+
 test('台積電 2026-12-07 on its own trailing basis: the official P/E 21.78 against a band is the whole story', () => {
   const ttm = exchangeImpliedTtm({ date: AS_OF, close: 2140, pe: 21.78, citation: 'TWSE official P/E 2026-12-07' });
   assert.ok(typeof ttm !== 'string');
