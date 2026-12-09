@@ -13,6 +13,10 @@ const nextConfig: NextConfig = {
       // policy still suppresses Referer entirely when navigating to the IdP.
       { key: 'Referrer-Policy', value: 'same-origin' },
       { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+    ] }, { source: '/desk', headers: [
+      { key: 'Cache-Control', value: 'private, no-store, max-age=0' },
+      { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
     ] }];
   },
   // Contabo releases ship only the traced runtime. This prevents every rollback
