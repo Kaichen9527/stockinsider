@@ -65,12 +65,12 @@ function storePrices(dataDir: DeskDataDir, count: number, quote: (symbol: string
   for (const [month, rows] of months) writeMarketDoc(dataDir, monthlyPath('index', 'TWSE', month), marketDoc('index', 'TWSE', month, rows));
 }
 
-interface Listed { symbol: string; trigger?: LaunchTrigger; since?: string }
+interface Listed { symbol: string; trigger?: LaunchTrigger | null; since?: string }
 
 function storeReport(dataDir: DeskDataDir, date: string, listed: Listed[], generatedAt = evening(date)) {
   const top10 = listed.map((item, i) => ({
     symbol: item.symbol, name: `測試${item.symbol}`, board: 'TWSE', rank: i + 1, since: item.since ?? date, referenceOnly: false,
-    launchTrigger: { type: item.trigger ?? 'limit_up', date }, valuation: { close: 100 },
+    launchTrigger: item.trigger === null ? null : { type: item.trigger ?? 'limit_up', date }, valuation: { close: 100 },
   }));
   writeDeskFile(dataDir, `reports/${date}/report.json`, serializeDeskDocument({ ...createDocumentMeta({ kind: 'desk-report', tradingDate: date, generatedAt }), top10 }));
 }
@@ -181,4 +181,43 @@ test('CLI: runs on an empty data dir, rejects arguments, never overwrites an unr
   assert.equal(await runDeskCli(['outcomes'], io), 1);
   assert.match(err.join('\n'), /desk_outcomes_ledger_unreadable/u);
   assert.equal(fs.readFileSync(path.join(dataDir, 'outcomes/ledger.json'), 'utf8'), '{broken');
+});
+
+test('a same-day double touch is indeterminate end to end and gives no sample', () => {
+  const { dataDir } = tempDataDir();
+  storePrices(dataDir, 20, (_, n) => (n === 3 ? { open: 100, high: 125, low: 80, close: 100 } : flat));
+  storeReport(dataDir, ENTRY, [{ symbol: '2330' }]);
+  const { document, markdown } = runOutcomes({ dataDir, now: () => evening(day(20)) });
+  assert.deepEqual(document.records[0].barrier, { state: 'indeterminate', date: day(3), day: 3, observed: 'range' });
+  const all = document.stats.find((s) => s.group === 'all')!;
+  assert.deepEqual([all.indeterminate, all.success, all.failure, all.sampleSize, all.winRate], [1, 0, 0, 0, null]);
+  assert.match(markdown, /不確定（同日雙觸）/u);
+});
+
+test('an exit and a re-entry are two entries; an entry without a trigger counts only in all', () => {
+  const { dataDir } = tempDataDir();
+  storePrices(dataDir, 25, (symbol, n) => (symbol === '2330' && n >= 10 ? { close: 125 } : flat));
+  storeReport(dataDir, ENTRY, [{ symbol: '2330' }, { symbol: '2317', trigger: null }]);
+  storeReport(dataDir, day(1), [{ symbol: '2317', trigger: null, since: ENTRY }]); // 2330 exits
+  storeReport(dataDir, day(2), [{ symbol: '2330', trigger: 'volume_breakout' }, { symbol: '2317', trigger: null, since: ENTRY }]);
+  const { document } = runOutcomes({ dataDir, now: () => evening(day(25)) });
+  assert.deepEqual(document.records.map((r) => [r.symbol, r.entryDate, r.launchTrigger?.type ?? null, r.barrier.state]), [
+    ['2330', ENTRY, 'limit_up', 'success'],
+    ['2317', ENTRY, null, 'not_hit'],
+    ['2330', day(2), 'volume_breakout', 'success'],
+  ]);
+  assert.deepEqual(document.stats.map((s) => [s.group, s.entries, s.sampleSize]), [['limit_up', 1, 1], ['volume_breakout', 1, 1], ['all', 3, 2]]);
+});
+
+test('re-running on the same data changes neither the ledger nor the results', () => {
+  const { dataDir } = tempDataDir();
+  storePrices(dataDir, 8, (_, n) => (n >= 4 ? { close: 87 } : flat));
+  storeReport(dataDir, ENTRY, [{ symbol: '2330' }, { symbol: '2317', trigger: 'volume_breakout' }]);
+  const now = () => evening(day(8));
+  const first = runOutcomes({ dataDir, now });
+  const ledger = fs.readFileSync(path.join(dataDir, 'outcomes/ledger.json'), 'utf8');
+  const second = runOutcomes({ dataDir, now });
+  assert.equal(fs.readFileSync(path.join(dataDir, 'outcomes/ledger.json'), 'utf8'), ledger);
+  assert.deepEqual(second.document.records, first.document.records);
+  assert.deepEqual(second.document.stats, first.document.stats);
 });

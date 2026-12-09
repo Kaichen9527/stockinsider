@@ -157,3 +157,24 @@ test('CLI: usage errors exit 2; an empty data dir fails cleanly with exit 1 and 
   assert.match(err.join('\n'), /desk run: desk_run_step_failed: launched: desk_launched_missing_data/u);
   assert.ok(!fs.existsSync(path.join(dataDir, 'reports')));
 });
+
+test('outcome tracking runs after the report is on disk; its failure is logged and keeps the report', async () => {
+  const { dataDir } = tempDataDir();
+  const lines: string[] = [];
+  let reportSeen = false;
+  const ok = await runDailyReport({
+    dataDir, now: atDay2, offline: true, log: (line) => lines.push(line),
+    steps: fakeSteps({ [DAY2]: [{ symbol: '2330', upside: 0.2, score: 80 }] }, [], {
+      outcomes: () => ((reportSeen = fs.existsSync(path.join(dataDir, 'reports', DAY2, 'report.json'))), { document: { records: [1] } }),
+    }),
+  });
+  assert.ok(reportSeen, 'report written before outcomes');
+  assert.ok(lines.some((line) => /step outcomes: tracking 1 Top 10 entries/u.test(line)));
+  const failed = await runDailyReport({
+    dataDir, now: atDay2, offline: true, log: (line) => lines.push(line),
+    steps: fakeSteps({ [DAY2]: [{ symbol: '2330', upside: 0.2, score: 80 }] }, [], { outcomes: () => { throw new Error('boom'); } }),
+  });
+  assert.ok(fs.existsSync(failed.reportPath));
+  assert.equal(failed.reportPath, ok.reportPath);
+  assert.ok(lines.some((line) => /step outcomes: FAILED \(boom\)/u.test(line)));
+});
