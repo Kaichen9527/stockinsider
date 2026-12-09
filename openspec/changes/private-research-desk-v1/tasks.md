@@ -29,7 +29,7 @@
 - [x] 5.1 STOCK-513 Funnel: Top 10, watchlist, momentum-only list, daily snapshots, entry/exit reasons — `desk run` writes `reports/<date>/report.{json,md}` + `snapshot.json`; policy `funnel.sourceHealthMaxAgeDays`
 - [x] 5.2 STOCK-515 研究: debate approach trial (TradingAgents reference, `claude -p`, `codex exec`, usage measurement)
 - [ ] 5.3 STOCK-516 Debate run: manual trigger, ≤ 12 stocks, usage accounting, stale-input flag
-- [ ] 5.4 STOCK-517 Local `/desk` page (seven tabs), loopback-only
+- [x] 5.4 STOCK-517 Local `/desk` page (seven tabs), loopback-only — `DESK_PAGE_ENABLED=1` + loopback host (proxy 404 + page check); reads `reports/<date>/report.json` and `debates/*.json` (read contract `desk/debate/record.ts` for STOCK-516); tests `web/playwright.desk.config.ts`
 - [ ] 5.5 STOCK-518 Post-close daily run (launchd plist generated, installed by owner)
 - [ ] 5.6 STOCK-519 Outcome tracking: 5/20/60-day returns, excess versus market, +20% / −15% first touch
 
