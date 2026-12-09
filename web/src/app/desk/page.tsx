@@ -1,6 +1,7 @@
 /**
  * `/desk`: the owner's private research desk (spec: desk-private-report).
- * Served only when DESK_PAGE_ENABLED=1 and the request host is loopback; the
+ * Served only when DESK_PAGE_ENABLED=1, the server listens on 127.0.0.1 and the
+ * request host is loopback; the
  * proxy answers 404 first, and this page checks again before reading any file.
  * Read-only: it shows the stored daily report and debate records, never runs
  * a step, never calls an AI CLI.
@@ -10,7 +11,7 @@ import Link from 'next/link';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { latestDebateBySymbol } from '@/lib/desk/debate/record';
-import { deskPageAccess } from '@/lib/desk/page/access';
+import { deskPageAccessFromEnv } from '@/lib/desk/page/access';
 import { loadDeskPage } from '@/lib/desk/page/load';
 import { DESK_TABS, parseTab, type DeskTabId } from '@/lib/desk/page/view';
 import { CheapValueTab, DebateTab, MarketTab, MomentumTab, SourcesTab, Top10Tab, WatchlistTab } from './tabs';
@@ -36,7 +37,7 @@ function href(tab: DeskTabId, date: string | null) {
 }
 
 export default async function DeskPage({ searchParams }: { searchParams: SearchParams }) {
-  const access = deskPageAccess({ enabled: process.env.DESK_PAGE_ENABLED, headers: await headers() });
+  const access = deskPageAccessFromEnv(await headers());
   if (!access.allowed) notFound();
 
   const params = await searchParams;

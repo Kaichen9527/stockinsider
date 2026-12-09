@@ -2,7 +2,8 @@
  * Local-only boundary for the `/desk` page (spec: desk-private-report,
  * "Serve the Report Page Only on the Local Machine").
  *
- * Allowed only when `DESK_PAGE_ENABLED=1` AND the request reached the server
+ * Allowed only when `DESK_PAGE_ENABLED=1` AND the server listens on 127.0.0.1
+ * (`next dev|start --hostname 127.0.0.1`) AND the request reached the server
  * through a loopback host. A request that carries any proxy header
  * (`x-forwarded-*`, `x-real-ip`, `forwarded`) with a non-loopback value is
  * refused too: a reverse proxy in front of the server means the page is no
@@ -51,16 +52,47 @@ function forwardedValues(header: string): string[] {
     .map((pair) => pair.slice(pair.indexOf('=') + 1).replace(/^"|"$/gu, ''));
 }
 
+/**
+ * Next sets `__NEXT_PRIVATE_ORIGIN` from the address the server listens on:
+ * `http://127.0.0.1:<port>` for `--hostname 127.0.0.1`, but `http://localhost:<port>`
+ * when it listens on every interface (no `--hostname`, or `0.0.0.0`) and
+ * `http://[::1]:<port>` for `--hostname ::`. The Host and `X-Forwarded-For`
+ * headers are client-controlled (Next keeps a client-sent `X-Forwarded-For`), so
+ * a LAN client can claim to be loopback; only a server that listens on loopback
+ * alone makes the header check meaningful.
+ */
+export const NEXT_SERVER_ORIGIN_ENV = '__NEXT_PRIVATE_ORIGIN';
+
+/** True only for an IPv4 loopback literal (127.0.0.0/8); `localhost` and IPv6 are ambiguous (see above). Missing = false (fail closed). */
+export function isLoopbackBoundOrigin(origin: string | null | undefined): boolean {
+  if (!origin) return false;
+  let host: string;
+  try {
+    host = new URL(origin).hostname;
+  } catch {
+    return false;
+  }
+  return host.startsWith('127.') && isLoopbackHost(host);
+}
+
 export interface DeskPageAccessInput {
   /** Value of `DESK_PAGE_ENABLED`. */
   enabled: string | undefined;
+  /** Value of `__NEXT_PRIVATE_ORIGIN` (the address the server listens on). */
+  serverOrigin: string | undefined;
   headers: HeaderReader;
 }
 
-export type DeskPageAccess = { allowed: true } | { allowed: false; reason: 'disabled' | 'non_loopback_host' | 'proxied' };
+export type DeskPageAccess = { allowed: true } | { allowed: false; reason: 'disabled' | 'server_not_loopback_bound' | 'non_loopback_host' | 'proxied' };
+
+/** Input from the running server's environment; `headers` comes from the request. */
+export function deskPageAccessFromEnv(headers: HeaderReader, env: Record<string, string | undefined> = process.env): DeskPageAccess {
+  return deskPageAccess({ enabled: env[DESK_PAGE_ENABLED_ENV], serverOrigin: env[NEXT_SERVER_ORIGIN_ENV], headers });
+}
 
 export function deskPageAccess(input: DeskPageAccessInput): DeskPageAccess {
   if (input.enabled?.trim() !== '1') return { allowed: false, reason: 'disabled' };
+  if (!isLoopbackBoundOrigin(input.serverOrigin)) return { allowed: false, reason: 'server_not_loopback_bound' };
   if (!isLoopbackHost(input.headers.get('host'))) return { allowed: false, reason: 'non_loopback_host' };
   for (const name of PROXY_HEADERS) {
     const value = input.headers.get(name);

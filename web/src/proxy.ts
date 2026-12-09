@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deskPageAccess, isDeskPath } from './lib/desk/page/access';
+import { deskPageAccessFromEnv, isDeskPath } from './lib/desk/page/access';
 
 const REDIRECT_HOSTS = new Set(['stockinsider-three.vercel.app', 'stockinsider-three-one.vercel.app']);
 const CANONICAL_ORIGIN = 'http://5.104.83.211';
@@ -12,9 +12,16 @@ const HTTPS_OPERATIONAL_PATHS = new Set([
   '/data-deletion',
 ]);
 
+let warnedDeskNotLoopbackBound = false;
+
 export function proxy(request: NextRequest) {
-  // `/desk` is local-only: a bare 404 (no report content) unless enabled and reached via loopback.
-  if (isDeskPath(request.nextUrl.pathname) && !deskPageAccess({ enabled: process.env.DESK_PAGE_ENABLED, headers: request.headers }).allowed) {
+  // `/desk` is local-only: a bare 404 (no report content) unless enabled, served on 127.0.0.1 and reached via loopback.
+  const deskAccess = isDeskPath(request.nextUrl.pathname) ? deskPageAccessFromEnv(request.headers) : null;
+  if (deskAccess && !deskAccess.allowed) {
+    if (deskAccess.reason === 'server_not_loopback_bound' && !warnedDeskNotLoopbackBound) {
+      warnedDeskNotLoopbackBound = true;
+      console.warn('[desk] /desk answers 404: DESK_PAGE_ENABLED=1 but the server is not listening on 127.0.0.1 only; start it with `--hostname 127.0.0.1`.');
+    }
     return new NextResponse('Not Found', {
       status: 404,
       headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' },
