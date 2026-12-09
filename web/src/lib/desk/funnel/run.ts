@@ -4,12 +4,13 @@
  *
  * Order: market data ingest (skipped offline) -> source sync (only the sources
  * asked for) -> market exposure -> launched scan (reads source mentions) ->
- * anchored valuation -> timing -> cheap value -> synthesis.
+ * anchored valuation -> timing -> cheap value -> synthesis -> outcome tracking.
  *
  * The launched scan, valuation and timing are the funnel itself: if one fails
  * the run fails and writes no report (no half-built Top 10). A failed ingest,
  * market call or cheap-value screen is recorded as a gap and the report is still
- * written from the stored data. Re-running a day overwrites that day's files and
+ * written from the stored data. Outcome tracking runs after the report is on disk;
+ * its failure is logged and never undoes the report. Re-running a day overwrites that day's files and
  * compares against the latest snapshot strictly BEFORE the day, so re-runs agree.
  */
 import fs from 'node:fs';
@@ -22,6 +23,7 @@ import { assertIsoDate, type IsoDate } from '../core/time.ts';
 import type { DeskReport, DeskSnapshot, SourceHealthLine } from '../core/types.ts';
 import { runCheapValue, type CheapValueDocument } from '../cheap-value/run.ts';
 import { runLaunchedScan, type LaunchedDocument } from '../launched/run.ts';
+import { runOutcomes } from '../outcomes/run.ts';
 import { runMarketRegime, type ExposureDocument } from '../regime/run.ts';
 import { PLANNED_SOURCES, SOURCE_HEALTH_FILES } from '../sources/index.ts';
 import { runTiming, type TimingDocument } from '../timing/run.ts';
@@ -39,6 +41,7 @@ export interface DailySteps {
   valuation: (input: { dataDir: DeskDataDir; now: () => Date; date: IsoDate }) => { document: ValuationDocument };
   timing: (input: { dataDir: DeskDataDir; now: () => Date; date: IsoDate }) => { document: TimingDocument };
   cheapValue: (input: { dataDir: DeskDataDir; now: () => Date; date: IsoDate }) => { document: CheapValueDocument };
+  outcomes: (input: { dataDir: DeskDataDir; now: () => Date }) => { document: { records: readonly unknown[] } };
 }
 
 const DEFAULT_STEPS: DailySteps = {
@@ -48,6 +51,7 @@ const DEFAULT_STEPS: DailySteps = {
   valuation: (input) => runValuation(input),
   timing: (input) => runTiming(input),
   cheapValue: (input) => runCheapValue(input),
+  outcomes: (input) => runOutcomes(input),
 };
 
 export interface DailyRunOptions {
@@ -207,5 +211,10 @@ export async function runDailyReport(options: DailyRunOptions): Promise<DailyRun
   const reportPath = writeDeskFile(dataDir, `${REPORT_ROOT}/${date}/report.json`, serializeDeskDocument(report));
   const markdownPath = writeDeskFile(dataDir, `${REPORT_ROOT}/${date}/report.md`, markdown);
   const snapshotPath = writeDeskFile(dataDir, `${REPORT_ROOT}/${date}/snapshot.json`, serializeDeskDocument(snapshot));
+  try {
+    log(`step outcomes: tracking ${steps.outcomes({ dataDir, now }).document.records.length} Top 10 entries`);
+  } catch (error) {
+    log(`step outcomes: FAILED (${errorText(error)}); the report is written, run \`npm run desk -- outcomes\``);
+  }
   return { report, snapshot, markdown, reportPath, markdownPath, snapshotPath };
 }

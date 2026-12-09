@@ -31,7 +31,7 @@
 - [ ] 5.3 STOCK-516 Debate run: manual trigger, ≤ 12 stocks, usage accounting, stale-input flag
 - [x] 5.4 STOCK-517 Local `/desk` page (seven tabs), loopback-only — `DESK_PAGE_ENABLED=1` + loopback host (proxy 404 + page check); reads `reports/<date>/report.json` and `debates/*.json` (read contract `desk/debate/record.ts` for STOCK-516); tests `web/playwright.desk.config.ts`
 - [ ] 5.5 STOCK-518 Post-close daily run (launchd plist generated, installed by owner)
-- [ ] 5.6 STOCK-519 Outcome tracking: 5/20/60-day returns, excess versus market, +20% / −15% first touch
+- [x] 5.6 STOCK-519 Outcome tracking: 5/20/60-day returns, excess versus market, +20% / −15% first touch — `desk outcomes` (also runs after `desk run`); `outcomes/{ledger,outcomes}.json` + `.md`; see `docs/desk/outcomes.md`
 
 ## 6. Acceptance
 

@@ -30,6 +30,8 @@ import { runValuation } from '../valuation/run.ts';
 import { runTiming } from '../timing/run.ts';
 import { runCheapValue } from '../cheap-value/run.ts';
 import { runDailyReport } from '../funnel/run.ts';
+import { runOutcomes } from '../outcomes/run.ts';
+import { winRateText } from '../outcomes/render.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
 import { runScheduledClose } from '../schedule/close-job.ts';
 import { buildCloseJobPlist, LAUNCHD_LABEL, machineOffsetMinutes, taipeiClockToLocal } from '../schedule/launchd.ts';
@@ -436,6 +438,33 @@ const run: DeskCommand = {
 };
 
 
+const outcomes: DeskCommand = {
+  name: 'outcomes',
+  summary: 'Record Top 10 entries and update their 5/20/60-day returns, excess vs market and +20%/-15% first touch (stored data only)',
+  plannedBy: null,
+  run(context) {
+    if (context.args.length) {
+      context.stderr('Usage: npm run desk -- outcomes');
+      return 2;
+    }
+    try {
+      const dataDir = ensureDeskDataDir({ env: context.env });
+      const { document, jsonPath, markdownPath } = runOutcomes({ dataDir, now: context.now });
+      context.stdout(`outcomes: ${document.records.length} entries (${document.backfilledCount} backfilled, not counted)`);
+      for (const stats of document.stats) {
+        context.stdout(`${stats.group}: win rate ${winRateText(stats)} (n=${stats.sampleSize}), indeterminate ${stats.indeterminate}, not hit ${stats.notHit}, pending ${stats.pending}, data gap ${stats.dataGap}`);
+      }
+      context.stdout(`gaps: ${document.gaps.length}`);
+      context.stdout(`written: ${jsonPath}`);
+      context.stdout(`written: ${markdownPath}`);
+      return 0;
+    } catch (error) {
+      context.stderr(`desk outcomes: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
+  },
+};
+
 const SCHEDULE_USAGE = 'Usage: npm run desk -- schedule close | schedule plist';
 
 const schedule: DeskCommand = {
@@ -508,7 +537,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   sources,
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),
-  planned('outcomes', 'Update 5/20/60-day outcomes of listed stocks', 'STOCK-519'),
+  outcomes,
   schedule,
 ];
 

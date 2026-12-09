@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.7.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.8.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -246,6 +246,8 @@ const policy = {
   schedule: {
     timeZone: 'Asia/Taipei',
     dailyRunLocalTime: '21:35',
+    /** Regular session open: a day's Top 10 produced after the next open is hindsight (outcome tracking). */
+    marketOpenLocalTime: '09:00',
     /** TWSE / TPEx regular session close, Asia/Taipei. */
     marketCloseLocalTime: '13:30',
   },

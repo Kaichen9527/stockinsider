@@ -29,12 +29,20 @@ The system SHALL provide a generated launchd definition that runs the daily repo
 The system SHALL record 5, 20 and 60 trading-day returns and excess return versus the market for each Top 10 entry, and SHALL record which of +20% or −15% was reached first within 20 trading days, split by launch trigger type.
 
 #### Scenario: Entry reaches +20% first
-- **WHEN** a listed stock's close reaches +20% before −15% inside 20 trading days
+- **WHEN** a listed stock's price (open, high or low) reaches +20% from the entry close before it reaches −15%, inside 20 trading days
 - **THEN** the outcome is recorded as a success with the date
 
 #### Scenario: Both barriers touched on one day with unknown order
 - **WHEN** both barriers are touched on the same day and the order is unknown
 - **THEN** the outcome is recorded as indeterminate and not as a success
+
+#### Scenario: Window not yet expired
+- **WHEN** neither barrier has been touched and fewer than 20 trading days have passed
+- **THEN** the outcome is pending and is not counted as a failure
+
+#### Scenario: List produced in hindsight
+- **WHEN** a day's list is first produced after the next trading session has opened
+- **THEN** its entries are marked backfilled and left out of the win rates, and a later re-run never replaces entries recorded before that open
 
 ### Requirement: Never Publish
 The system SHALL NOT upload, deploy or commit reports, raw source text or session data.
