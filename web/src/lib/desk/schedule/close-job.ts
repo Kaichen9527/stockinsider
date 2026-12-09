@@ -14,7 +14,7 @@ import type { TradingCalendar } from '../core/calendar.ts';
 import { loadMarketCalendar } from '../core/market/read.ts';
 import { taipeiDate, taipeiTimestamp, type IsoDate } from '../core/time.ts';
 import type { SourceHealthLine } from '../core/types.ts';
-import { runDailyReport, type DailyRunOptions, type DailyRunResult } from '../funnel/run.ts';
+import { DeskClosedDayError, runDailyReport, type DailyRunOptions, type DailyRunResult } from '../funnel/run.ts';
 
 export const SCHEDULED_CLOSE_HEALTH_PATH = 'sources/scheduled-close/health.json';
 export const SCHEDULED_CLOSE_LOG_PATH = 'logs/scheduled-close.log';
@@ -57,32 +57,35 @@ function appendLog(dataDir: DeskDataDir, text: string) {
 export async function runScheduledClose(options: ScheduledCloseOptions): Promise<ScheduledCloseOutcome> {
   const { dataDir, now } = options;
   const log = options.log ?? (() => {});
-  const calendar = options.calendar ?? loadMarketCalendar(dataDir);
-  const decision = isScheduledCloseDay(now(), calendar);
-
-  if (!decision.run) {
-    log(`scheduled close: ${decision.date} is not a trading day; nothing written`);
-    return { status: 'skipped_non_trading_day', date: decision.date };
-  }
-
+  const date = taipeiDate(now());
   const stamp = taipeiTimestamp(now());
+  const skip = (): ScheduledCloseOutcome => {
+    log(`scheduled close: ${date} is not a trading day; no report written`);
+    return { status: 'skipped_non_trading_day', date };
+  };
+
   try {
+    if (!isScheduledCloseDay(now(), options.calendar ?? loadMarketCalendar(dataDir)).run) return skip();
     const result = await (options.runDaily ?? runDailyReport)({
       dataDir,
       now,
       fetch: options.fetch,
       finMindToken: options.finMindToken ?? null,
       offline: false,
+      // The stored calendar may not know today's holiday until ingest has run (first run, new year).
+      requireTradingDay: date,
       log,
     });
-    writeHealth(dataDir, { source: 'scheduled-close', ok: true, checkedAt: stamp, detail: `report ${decision.date} written` });
-    log(`scheduled close: ${decision.date} ok`);
-    return { status: 'ok', date: decision.date, result };
+    // A run delayed past midnight reports the previous session, so name the report's own date.
+    writeHealth(dataDir, { source: 'scheduled-close', ok: true, checkedAt: stamp, detail: `report ${result.report.tradingDate} written` });
+    log(`scheduled close: ${date} ok`);
+    return { status: 'ok', date, result };
   } catch (error) {
+    if (error instanceof DeskClosedDayError) return skip();
     const detail = errorText(error);
-    writeHealth(dataDir, { source: 'scheduled-close', ok: false, checkedAt: stamp, detail: `${decision.date}: ${detail}` });
-    appendLog(dataDir, `${stamp} FAILED ${decision.date}: ${detail}`);
-    log(`scheduled close: ${decision.date} FAILED (${detail})`);
-    return { status: 'failed', date: decision.date, error: detail };
+    writeHealth(dataDir, { source: 'scheduled-close', ok: false, checkedAt: stamp, detail: `${date}: ${detail}` });
+    appendLog(dataDir, `${stamp} FAILED ${date}: ${detail}`);
+    log(`scheduled close: ${date} FAILED (${detail})`);
+    return { status: 'failed', date, error: detail };
   }
 }

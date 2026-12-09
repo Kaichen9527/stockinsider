@@ -5,9 +5,17 @@ The job calls no AI CLI. It runs market ingest, the market call, launched, valua
 timing and cheap-value, then writes `reports/<date>/`.
 
 Non-trading days (weekends and closures in the official calendar) exit at once and
-write nothing. Source sync is not part of the scheduled run.
+write nothing. If the stored calendar does not list the holiday yet (first run, or
+1 January before the new year's schedule is fetched), the run fetches market data,
+sees the closure and stops without writing a report. Source sync is not part of the
+scheduled run.
 
 ## 1. Generate the plist (does not install anything)
+
+Run this from the clone that will stay on disk (`~/Developer/stockinsider`), not from
+a temporary worktree: the plist records the absolute paths of that repository and of
+the Node binary. Generate and reinstall it again after moving the repository or
+changing Node versions.
 
 ```bash
 npm run desk -- schedule plist
@@ -47,7 +55,15 @@ Everything stays in the private data directory, never in git.
 | launchd stdout / stderr | `logs/launchd-close.out.log`, `logs/launchd-close.err.log` |
 
 A run exits 1 when the funnel throws. Gaps inside a report do not fail the run; they
-are listed in the report.
+are listed in the report. A typhoon closure announced on the day itself shows up as a
+failed run (missing prices) with no report.
+
+If the external disk is not mounted, none of these files can be written. The only
+trace is the last exit code in `launchctl print`.
+
+If the Mac is asleep at 21:35, launchd runs the job on wake. Waking on a trading day
+before the close reports the previous session; waking on a non-trading day skips it,
+so run `npm run desk -- run` yourself to fill that day.
 
 ## 5. Secrets
 

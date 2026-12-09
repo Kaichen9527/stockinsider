@@ -55,6 +55,8 @@ export interface DailyRunOptions {
   now?: () => Date;
   /** Trading day; default = latest closed trading day of the official calendar (read after ingest). */
   date?: IsoDate;
+  /** Stop with `DeskClosedDayError` if the calendar read after ingest says this day is closed (scheduled run). */
+  requireTradingDay?: IsoDate;
   /** Stored data only: no ingest, no market-factor requests. */
   offline?: boolean;
   fetch?: FetchLike;
@@ -78,6 +80,12 @@ export interface DailyRunResult {
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export class DeskClosedDayError extends Error {
+  constructor(date: IsoDate) {
+    super(`desk_run_closed_day: ${date} is not a trading day (no report written)`);
+  }
+}
 
 /** Latest stored snapshot strictly before `asOf`. */
 export function previousSnapshot(dataDir: DeskDataDir, asOf: IsoDate): DeskSnapshot | null {
@@ -137,6 +145,8 @@ export async function runDailyReport(options: DailyRunOptions): Promise<DailyRun
   }
 
   const calendar = loadMarketCalendar(dataDir);
+  // Without this a newly learned holiday would fall back to, and rewrite, the previous day's report.
+  if (options.requireTradingDay && !calendar.isTradingDay(options.requireTradingDay)) throw new DeskClosedDayError(options.requireTradingDay);
   const latest = calendar.latestClosedTradingDay(now());
   const date = requested ?? latest;
   if (date > latest) throw new Error(`desk_run_date_not_closed: ${date} has not closed (latest is ${latest})`);
