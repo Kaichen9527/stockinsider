@@ -5,7 +5,7 @@
  * Usage: npm run desk -- <command> [args]
  */
 import { DESK_POLICY_VERSION } from '../core/policy.ts';
-import { DESK_DATA_DIR_ENV, DeskDataDirError, ensureDeskDataDir, resolveDeskDataDir } from '../core/data-dir.ts';
+import { DESK_DATA_DIR_ENV, DeskDataDirError, ensureDeskDataDir, resolveDeskDataDir, writeDeskFile } from '../core/data-dir.ts';
 import { createTradingCalendar } from '../core/calendar.ts';
 import { isIsoDate, taipeiDate } from '../core/time.ts';
 import { DEFAULT_BACKFILL_TRADING_DAYS, runMarketIngest, type IngestReport } from '../core/market/ingest.ts';
@@ -31,6 +31,12 @@ import { runTiming } from '../timing/run.ts';
 import { runCheapValue } from '../cheap-value/run.ts';
 import { runDailyReport } from '../funnel/run.ts';
 import type { InteractiveLoginOptions, InteractiveLoginResult } from '../sources/investanchors-browser.ts';
+import { runScheduledClose } from '../schedule/close-job.ts';
+import { buildCloseJobPlist, LAUNCHD_LABEL, machineOffsetMinutes, taipeiClockToLocal } from '../schedule/launchd.ts';
+import { DESK_POLICY } from '../core/policy.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Browser seams; the defaults load Playwright lazily. */
 export interface DeskBrowserAdapter {
@@ -429,6 +435,61 @@ const run: DeskCommand = {
   },
 };
 
+
+const SCHEDULE_USAGE = 'Usage: npm run desk -- schedule close | schedule plist';
+
+const schedule: DeskCommand = {
+  name: 'schedule',
+  summary: 'Post-close run for launchd: `schedule close` (no AI CLI; skips non-trading days); `schedule plist` writes the launchd plist and prints install steps (never installs)',
+  plannedBy: null,
+  async run(context) {
+    const [sub, ...rest] = context.args;
+    if (rest.length || (sub !== 'close' && sub !== 'plist')) {
+      context.stderr(`desk schedule: ${SCHEDULE_USAGE}`);
+      return 2;
+    }
+    let dataDir;
+    try {
+      dataDir = ensureDeskDataDir({ env: context.env });
+    } catch (error) {
+      if (!(error instanceof DeskDataDirError)) throw error;
+      context.stderr(`data dir: ${error.message}`);
+      return 1;
+    }
+    if (sub === 'close') {
+      const outcome = await runScheduledClose({
+        dataDir,
+        now: context.now,
+        fetch: context.fetch,
+        finMindToken: context.env[FINMIND_TOKEN_ENV]?.trim() || null,
+        log: context.stdout,
+      });
+      return outcome.status === 'failed' ? 1 : 0;
+    }
+    const repoRoot = fileURLToPath(new URL('../../../../../', import.meta.url)).replace(/\/$/u, '');
+    const local = taipeiClockToLocal(DESK_POLICY.schedule.dailyRunLocalTime, machineOffsetMinutes(context.now()));
+    const logDir = path.join(dataDir, 'logs');
+    fs.mkdirSync(logDir, { recursive: true, mode: 0o700 });
+    const plist = buildCloseJobPlist({
+      nodePath: process.execPath,
+      repoRoot,
+      dataDir,
+      local,
+      runnerPath: path.join(repoRoot, 'scripts', 'run-node22.js'),
+      logDir,
+    });
+    const file = writeDeskFile(dataDir, `schedule/${LAUNCHD_LABEL}.plist`, plist);
+    context.stdout(`written: ${file}`);
+    context.stdout(`fires daily at ${DESK_POLICY.schedule.dailyRunLocalTime} ${DESK_POLICY.schedule.timeZone} = ${String(local.hour).padStart(2, '0')}:${String(local.minute).padStart(2, '0')} machine-local (weekends and closed days exit without writing)`);
+    context.stdout('Install (run yourself; this tool does not load it):');
+    context.stdout(`  cp "${file}" ~/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`);
+    context.stdout(`  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`);
+    context.stdout('Uninstall: launchctl bootout gui/$(id -u)/' + LAUNCHD_LABEL + ' && rm ~/Library/LaunchAgents/' + LAUNCHD_LABEL + '.plist');
+    context.stdout('Details and troubleshooting: docs/desk-launchd.md');
+    return 0;
+  },
+};
+
 export const DESK_COMMANDS: readonly DeskCommand[] = [
   { name: 'help', summary: 'List desk subcommands', plannedBy: null, run: (context) => runHelp(context) },
   doctor,
@@ -448,7 +509,7 @@ export const DESK_COMMANDS: readonly DeskCommand[] = [
   login,
   planned('debate', 'Manually run the multi-role debate for the shortlist (at most 12 stocks)', 'STOCK-516'),
   planned('outcomes', 'Update 5/20/60-day outcomes of listed stocks', 'STOCK-519'),
-  planned('schedule', 'Generate (never install) the launchd plist', 'STOCK-518'),
+  schedule,
 ];
 
 const INGEST_USAGE = [
