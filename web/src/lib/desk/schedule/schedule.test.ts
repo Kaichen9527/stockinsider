@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runDeskCli } from '../cli/index.ts';
 import { createTradingCalendar } from '../core/calendar.ts';
 import type { DeskDataDir } from '../core/data-dir.ts';
 import { calendarPath, writeMarketDoc } from '../core/market/store.ts';
@@ -191,4 +192,43 @@ test('the scheduled job import graph spawns no process beyond the known non-AI h
   assert.ok(seen.has(path.join(desk, 'funnel', 'run.ts')), 'walked into the funnel');
   // git (data-dir guard), curl (TPEx fallback), python transcription (podcast sync, which the scheduled run never requests).
   assert.deepEqual(spawning.sort(), ['core/data-dir.ts', 'core/market/http.ts', 'sources/podcast.ts']);
+});
+
+async function desk(argv: string[], dataDir: string, now: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runDeskCli(argv, { env: { DESK_DATA_DIR: dataDir }, now: () => taipei(now), stdout: (l) => out.push(l), stderr: (l) => err.push(l) });
+  return { code, out: out.join('\n'), err: err.join('\n') };
+}
+
+test('`desk schedule plist` only writes into the data dir, points at real files and prints the install steps', async () => {
+  const dataDir = emptyDataDir();
+  const now = '2026-12-07T10:00:00+08:00';
+  const { code, out } = await desk(['schedule', 'plist'], dataDir, now);
+  assert.equal(code, 0);
+  const file = path.join(dataDir, 'schedule', `${LAUNCHD_LABEL}.plist`);
+  const plist = fs.readFileSync(file, 'utf8');
+  const args = [...plist.match(/<array>([\s\S]*?)<\/array>/u)![1].matchAll(/<string>([^<]*)<\/string>/gu)].map((match) => match[1]);
+  for (const target of args.filter((arg) => path.isAbsolute(arg))) assert.ok(fs.existsSync(target), target);
+  const local = taipeiClockToLocal('21:35', -taipei(now).getTimezoneOffset());
+  assert.match(plist, new RegExp(`<key>Hour</key>\\s*<integer>${local.hour}</integer>\\s*<key>Minute</key>\\s*<integer>${local.minute}</integer>`, 'u'));
+  assert.match(out, /launchctl bootstrap/u);
+  assert.match(out, /does not load it/u);
+  assert.deepEqual(fs.readdirSync(dataDir).sort(), ['logs', 'schedule']);
+});
+
+test('`desk schedule` exit codes: 0 on a skipped day, 1 on failure, 2 on bad arguments', async () => {
+  const skipped = emptyDataDir();
+  assert.equal((await desk(['schedule', 'close'], skipped, '2026-12-12T21:35:00+08:00')).code, 0);
+  assert.deepEqual(fs.readdirSync(skipped), []);
+
+  const broken = emptyDataDir();
+  fs.mkdirSync(path.join(broken, calendarPath('TWSE', 2026)), { recursive: true }); // fails before any request
+  assert.equal((await desk(['schedule', 'close'], broken, '2026-12-07T21:35:00+08:00')).code, 1);
+
+  for (const argv of [['schedule'], ['schedule', 'install'], ['schedule', 'close', '--force']]) {
+    const bad = await desk(argv, emptyDataDir(), '2026-12-07T21:35:00+08:00');
+    assert.equal(bad.code, 2, argv.join(' '));
+    assert.match(bad.err, /Usage/u);
+  }
 });
