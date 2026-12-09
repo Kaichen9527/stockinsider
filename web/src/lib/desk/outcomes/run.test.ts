@@ -11,7 +11,7 @@ import { createDocumentMeta, serializeDeskDocument } from '../core/format.ts';
 import { dailyPath, monthlyPath, writeMarketDoc } from '../core/market/store.ts';
 import type { MarketDoc } from '../core/market/types.ts';
 import type { LaunchTrigger, MarketBoard } from '../core/types.ts';
-import { runOutcomes } from './run.ts';
+import { isLiveList, runOutcomes } from './run.ts';
 
 const ENTRY = '2026-09-01';
 const calendar = createTradingCalendar();
@@ -220,4 +220,37 @@ test('re-running on the same data changes neither the ledger nor the results', (
   assert.equal(fs.readFileSync(path.join(dataDir, 'outcomes/ledger.json'), 'utf8'), ledger);
   assert.deepEqual(second.document.records, first.document.records);
   assert.deepEqual(second.document.stats, first.document.stats);
+});
+
+test('QA: the live cutoff is the next trading session open, across a weekend', () => {
+  // 2026-09-04 is a Friday; the next session opens Monday 2026-09-07 09:00 Taipei.
+  assert.equal(isLiveList('2026-09-04', '2026-09-06T23:59:00+08:00', calendar), true);
+  assert.equal(isLiveList('2026-09-04', '2026-09-07T08:59:59+08:00', calendar), true);
+  assert.equal(isLiveList('2026-09-04', '2026-09-07T09:00:00+08:00', calendar), false);
+  assert.equal(isLiveList('2026-09-04', '2026-09-07T01:00:00Z', calendar), false); // 09:00 Taipei in UTC
+});
+
+test('QA: later lists never rewrite what an entry was listed with', () => {
+  const { dataDir } = tempDataDir();
+  storePrices(dataDir, 5, () => flat);
+  storeReport(dataDir, ENTRY, [{ symbol: '2317' }, { symbol: '2330', trigger: 'limit_up' }]);
+  // The stay continues on day 1 with another trigger and rank: the entry keeps its own.
+  storeReport(dataDir, day(1), [{ symbol: '2330', trigger: 'volume_breakout', since: ENTRY }]);
+  const { document } = runOutcomes({ dataDir, now: () => evening(day(5)) });
+  const record = document.records.find((r) => r.symbol === '2330')!;
+  assert.deepEqual([record.entryDate, record.rank, record.launchTrigger], [ENTRY, 2, { type: 'limit_up', date: ENTRY }]);
+  assert.equal(document.records.length, 2);
+});
+
+test('QA: a hindsight re-run of a day with no new entries adds nothing to the win rates', () => {
+  const { dataDir } = tempDataDir();
+  storePrices(dataDir, 20, (_, n) => (n >= 2 ? { close: 125 } : flat));
+  const now = () => evening(day(20));
+  // The live list held only a stay from before, so it recorded no entry.
+  storeReport(dataDir, ENTRY, [{ symbol: '2317', since: calendar.previousTradingDay(ENTRY) }]);
+  assert.equal(runOutcomes({ dataDir, now }).document.records.length, 0);
+  storeReport(dataDir, ENTRY, [{ symbol: '2330' }], new Date(`${day(3)}T21:40:00+08:00`));
+  const { document } = runOutcomes({ dataDir, now });
+  assert.deepEqual(document.records.map((r) => [r.symbol, r.backfilled, r.barrier.state]), [['2330', true, 'success']]);
+  assert.deepEqual(document.stats.map((s) => [s.entries, s.sampleSize, s.winRate]), [[0, 0, null], [0, 0, null], [0, 0, null]]);
 });
