@@ -18,7 +18,7 @@ import { buildForwardEarningsBridge, type ReportedFinancialFact } from '../../fo
 import { resolveDeskPath, type DeskDataDir } from '../core/data-dir.ts';
 import { fingerprint } from '../core/format.ts';
 import { DESK_POLICY } from '../core/policy.ts';
-import { addCalendarDays, calendarDaysBetween, isIsoDate, type IsoDate } from '../core/time.ts';
+import { addCalendarDays, calendarDaysBetween, isIsoDate, taipeiDate, type IsoDate } from '../core/time.ts';
 import type { Symbol4 } from '../core/types.ts';
 import { bridgeEstimate, type EpsEstimate, type ForwardBridgeLike, type SystemEpsGap, type SystemEstimateNote } from './eps.ts';
 
@@ -31,10 +31,16 @@ const round = (value: number, digits = 4) => {
 };
 const fmt = (value: number) => (Number.isInteger(value) ? String(value) : String(round(value, 2)));
 
-/** `YYYY-MM-DD` of an ISO timestamp or date; null when it is neither. */
+/** Taipei day of an ISO timestamp or a date already expressed in Taipei time. */
 function dayOf(value: string | null | undefined): IsoDate | null {
-  const day = typeof value === 'string' ? value.slice(0, 10) : null;
-  return day !== null && isIsoDate(day) ? day : null;
+  if (typeof value !== 'string') return null;
+  const day = value.slice(0, 10);
+  if (!isIsoDate(day)) return null;
+  if (value === day) return day;
+  const time = value.slice(10);
+  if (!/^T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u.test(time)) return null;
+  const instant = Date.parse(value);
+  return Number.isFinite(instant) ? taipeiDate(instant) : null;
 }
 
 /** Facts for one symbol from `financials/facts/<symbol>.json`; a malformed row is reported, never guessed. */
@@ -118,12 +124,12 @@ export function buildSystemEps(
   const used = kept.filter((fact) => like.factIds.includes(fact.factId));
   const latestReported = used.map((fact) => dayOf(fact.filingPublishedAt)!).sort().at(-1) ?? input.cutoff;
   const base = like.scenarios.base;
-  const eps = round(base.dilutedEps);
+  const eps = base.dilutedEps;
   const period = `${forecast.start}..${forecast.end}`;
-  const forwardPe = input.close !== null && input.close > 0 && eps > 0 ? ` → Forward P/E = 收盤 ${fmt(input.close)} ÷ ${fmt(eps)} = ${fmt(round(input.close / eps, 2))}` : '';
+  const forwardPe = input.close !== null && input.close > 0 && eps > 0 ? ` → Forward P/E = 收盤 ${input.close} ÷ ${eps} = ${fmt(input.close / eps)}` : '';
   const note: SystemEstimateNote = {
     label: '系統估算',
-    formula: `系統估算（基準）：預估歸屬普通股淨利 ${fmt(round(base.netIncome, 0))} ÷ 稀釋加權股數 ${fmt(round(base.dilutedShares, 0))} = EPS ${fmt(eps)}（${period}，${SYSTEM_EPS_MODEL}）${forwardPe}`,
+    formula: `系統估算（基準）：預估歸屬普通股淨利 ${base.netIncome} ÷ 稀釋加權股數 ${base.dilutedShares} = EPS ${eps}（${period}，${SYSTEM_EPS_MODEL}）${forwardPe}`,
     cutoff: input.cutoff,
     latestReportedPeriodEnd: latestPeriodEnd,
     factsUsed: used.length,

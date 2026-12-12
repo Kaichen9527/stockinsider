@@ -70,6 +70,17 @@ test('cutoff: no fact is known => insufficient with the reason, not a throw', ()
   assert.deepEqual(none.gap!.detail, ['no_facts_published_on_or_before_cutoff']);
 });
 
+test('cutoff: filing timestamps are validated and compared in Taipei time', () => {
+  const lastQuarter = (published: string) => quarterlyFacts({ symbol: '1111', quarterlyEps: 1.5625, publishedOn: { '2026-09-30': published } });
+  const onDay = build(lastQuarter('2026-12-07T15:59:59Z'));
+  assert.equal(onDay.estimate?.date, CUTOFF);
+  for (const published of ['2026-12-07T16:00:00Z', '2026-12-07 not a timestamp']) {
+    const result = build(lastQuarter(published));
+    assert.equal(result.estimate, undefined, published);
+    assert.equal(result.gap?.factsExcludedAfterCutoff, 6, published);
+  }
+});
+
 test('recompute: the same cutoff gives the same estimate; later facts and a later quarter do not change it', () => {
   const base = quarterlyFacts({ symbol: '1111', quarterlyEps: 1.5625 });
   const first = build(base).estimate!;
@@ -115,6 +126,9 @@ test('the 15% line on a system EPS: 15.006% in, 14.995% out (unrounded)', () => 
   assert.equal(at(108.7).passesGate, false, '125 / 108.7 - 1 = +14.995%');
   assert.equal(at(108.7).baseUpside, 0.15, 'the displayed upside rounds to 15.0% and still does not pass');
   assert.equal(at(108.69).epsClass, 'system');
+  const justBelow = build(quarterlyFacts({ symbol: '1111', quarterlyEps: 1.43749 })).estimate!;
+  const result = valueStock({ asOf: CUTOFF, close: 100, peHistory: { observations: history, blankMonths: 0 }, sourceRows: [], mechanical: 'no_exchange_pe', system: justBelow });
+  assert.equal(result.valuation!.passesGate, false, 'EPS 5.74996 must not be rounded to 5.75 before applying the gate');
 });
 
 function tempDataDir(): DeskDataDir {

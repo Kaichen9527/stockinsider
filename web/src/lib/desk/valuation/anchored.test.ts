@@ -199,6 +199,10 @@ test('gate: an upside that only rounds to 15% (+14.996%) is not promoted, in eit
   assert.equal(system.valuation!.passesGate, false, 'the gate uses the unrounded upside');
   const sourced = valueStock({ asOf: AS_OF, close: 100, peHistory, sourceRows: source({ eps: { low: 5.7498, high: 5.7498 }, pe: null }), mechanical: NO_TTM });
   assert.equal(sourced.valuation!.passesGate, false);
+  const midpoint = valueStock({ asOf: AS_OF, close: 100, peHistory, sourceRows: source({ eps: { low: 5.74, high: 5.75998 }, pe: null }), mechanical: NO_TTM });
+  assert.equal(midpoint.valuation!.passesGate, false, 'source midpoint 5.74999 must not be rounded to 5.75');
+  const justBelow = valueStock({ asOf: AS_OF, close: 100, peHistory, sourceRows: [], mechanical: NO_TTM, system: systemEps(5.749999999) });
+  assert.equal(justBelow.valuation!.passesGate, false, 'a difference larger than floating-point noise is below the gate');
 });
 
 test('台積電 2026-12-07: the official trailing P/E 21.78 is a historical reference only', () => {

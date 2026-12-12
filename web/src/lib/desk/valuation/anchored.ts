@@ -187,7 +187,9 @@ export function valueStock(input: AnchoredValuationInput, policy = DESK_POLICY.v
   const baseUpside = scenarios.find((row) => row.scenario === 'base')!.upside;
   // Gate on the unrounded upside (float tolerance only): a displayed +15.0% that is
   // really +14.996% must not pass a >= 15% gate.
-  const rawBaseUpside = (chosen.eps.base * band.p50) / input.close - 1;
+  const baseTarget = chosen.eps.base * band.p50;
+  const minimumTarget = input.close + input.close * policy.minBaseUpside;
+  const floatTolerance = minimumTarget * Number.EPSILON * 2;
   result.valuation = {
     scenarios,
     epsClass,
@@ -200,7 +202,7 @@ export function valueStock(input: AnchoredValuationInput, policy = DESK_POLICY.v
     close: input.close,
     baseUpside,
     gate: policy.minBaseUpside,
-    passesGate: rawBaseUpside >= policy.minBaseUpside - 1e-9,
+    passesGate: baseTarget >= minimumTarget - floatTolerance,
     modelVersion: VALUATION_MODEL_VERSION,
   };
   return result;
