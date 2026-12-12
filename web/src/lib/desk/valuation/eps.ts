@@ -44,6 +44,32 @@ export interface EpsEstimate {
   quote: string | null;
   /** Share count used for a derived EPS, with its period; null when the EPS was given per share. */
   shares: { count: number; period: string } | null;
+  /** Present on a system estimate: how to recompute it from the cutoff-dated inputs. */
+  system?: SystemEstimateNote;
+}
+
+/** A system-computed EPS is always labelled and carries its formula and recompute fingerprint. */
+export interface SystemEstimateNote {
+  label: '系統估算';
+  /** Human-readable arithmetic for the base case. */
+  formula: string;
+  /** Last date whose data may be used; facts published later were ignored. */
+  cutoff: IsoDate;
+  latestReportedPeriodEnd: IsoDate;
+  /** Facts the projection used / facts dropped because they were published after the cutoff. */
+  factsUsed: number;
+  factsExcludedAfterCutoff: number;
+  /** SHA-256 over the used facts, the cutoff and the model version: same inputs => same hash. */
+  fingerprint: string;
+  assumptions: Array<{ key: string; scenarios: Record<'bear' | 'base' | 'bull', number>; basis: string }>;
+}
+
+/** Why no system forward EPS exists for a stock (it is then not eligible via the system route). */
+export interface SystemEpsGap {
+  reason: 'system_eps_insufficient' | 'system_eps_stale';
+  /** Missing bridge inputs, or the staleness measurement. */
+  detail: string[];
+  factsExcludedAfterCutoff: number;
 }
 
 export type SourceRowReason =
@@ -344,6 +370,7 @@ export interface ForwardBridgeLike {
   scenarios: Record<'bear' | 'base' | 'bull', { dilutedEps: number; dilutedShares: number; netIncome: number }>;
   actual: { latestDilutedShares: number };
   factIds: string[];
+  assumptions?: ReadonlyArray<{ key: string; scenarios: Record<'bear' | 'base' | 'bull', number>; basis: string }>;
 }
 
 /**
@@ -351,7 +378,7 @@ export interface ForwardBridgeLike {
  * bridge's own EPS uses that scenario's projected income over that scenario's
  * share count for the same forecast period; the shares are reported back.
  */
-export function bridgeEstimate(bridge: ForwardBridgeLike, latestReportedDate: IsoDate): EpsEstimate | null {
+export function bridgeEstimate(bridge: ForwardBridgeLike, latestReportedDate: IsoDate, system?: SystemEstimateNote): EpsEstimate | null {
   const period = `${bridge.forecastPeriod.start}..${bridge.forecastPeriod.end}`;
   if (parsePeriod(period)?.basis !== 'next_four_quarters' && parsePeriod(period)?.basis !== 'fiscal_year') return null;
   const s = bridge.scenarios;
@@ -365,6 +392,7 @@ export function bridgeEstimate(bridge: ForwardBridgeLike, latestReportedDate: Is
     citation: `forward-earnings-bridge facts: ${bridge.factIds.slice(0, 8).join(', ')}${bridge.factIds.length > 8 ? ', …' : ''}`,
     quote: null,
     shares: { count: s.base.dilutedShares, period },
+    ...(system ? { system } : {}),
   };
 }
 

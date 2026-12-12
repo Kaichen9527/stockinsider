@@ -82,7 +82,7 @@ test.describe('Top 10', () => {
     await expect(card.getByRole('heading', { name: /1\. 9901 測試甲/u })).toBeVisible();
     await expect(card.locator('[data-section="trigger"]')).toContainText('漲停（2026-12-07）');
     const valuation = card.locator('[data-section="valuation"]');
-    for (const text of ['保守', '基準', '樂觀', '+26.0%', '定錨 2027 EPS 預估', 'investanchors', 'fiscal_year', 'P25 12 / P50 14 / P75 16（60 個樣本，2021-12-31~2026-11-30）', '收盤 100']) {
+    for (const text of ['保守', '基準', '樂觀', '+26.0%', '定錨 2027 EPS 預估', 'investanchors', 'fiscal_year', 'Forward P/E（收盤 ÷ 預估 EPS）', '收盤 100 ÷ 預估 EPS 9 = 11.11', '可溯源定錨／券商', 'EPS 期間', 'P25 12 / P50 14 / P75 16（60 個樣本，2021-12-31~2026-11-30）', '收盤 100']) {
       await expect(valuation).toContainText(text);
     }
     await expect(valuation.getByRole('link', { name: /example\.invalid/u })).toHaveAttribute('href', 'https://example.invalid/investanchors/article/1');
@@ -102,6 +102,18 @@ test.describe('Top 10', () => {
     await expect(debate).toContainText('維持');
     await expect(debate).toContainText('辯論於 2026-12-07');
     await expect(debate).not.toContainText('輸入已在上次辯論後變更');
+  });
+
+  test('a system estimate is labelled, with its formula, cutoff and assumptions', async ({ page }) => {
+    await page.goto('/desk?tab=top10');
+    const valuation = page.getByTestId('top10-9902').locator('[data-section="valuation"]');
+    await expect(valuation.getByTestId('forward-pe')).toContainText('11.67');
+    await expect(valuation.getByTestId('system-estimate')).toContainText('系統估算');
+    await expect(valuation.getByTestId('system-estimate')).toContainText('預估歸屬普通股淨利 9000 ÷ 稀釋加權股數 1000 = EPS 9');
+    await expect(valuation.getByTestId('system-estimate')).toContainText('截止後發布而排除 3 筆');
+    await expect(valuation.getByTestId('system-estimate')).toContainText('revenue_growth');
+    await expect(valuation).toContainText('2026-10-01..2027-09-30');
+    await expect(page.getByTestId('top10-9901').getByTestId('system-estimate')).toHaveCount(0);
   });
 
   test('missing inputs are named gaps, never invented values', async ({ page }) => {
@@ -137,8 +149,12 @@ test.describe('other tabs', () => {
     await expect(page.getByTestId('watch-9911')).toContainText('缺：無價格資料，名稱未知');
     await expect(page.getByTestId('watch-9912')).toContainText('近期沒有漲停或放量突破');
     await expect(page.getByTestId('watch-9912')).toContainText('2026-12-05');
+    // A launched stock with only a historical EPS is on the watch list with what is missing.
+    await expect(page.getByTestId('watch-9921')).toContainText('待補前瞻 EPS');
+    await expect(page.getByTestId('watch-9921')).toContainText('缺：待補原因：只有歷史 EPS，缺可核實的前瞻 EPS');
+    await expect(page.getByTestId('watch-9921')).toContainText('缺：可核實的前瞻 EPS（只有歷史 EPS）');
     await page.goto('/desk?tab=momentum');
-    await expect(page.getByTestId('momentum-9921')).toContainText('缺：估值無法計算：EPS 非正數');
+    await expect(page.getByTestId('momentum-9921')).toContainText('缺：估值無法計算：只有歷史 EPS，缺可核實的前瞻 EPS');
     await expect(page.getByTestId('momentum-9921')).toContainText('漲停（2026-12-07）');
   });
 

@@ -23,6 +23,7 @@
 - [x] 4.1 STOCK-511 Anchored valuation: EPS × P/E three scenarios, 15% gate, source-estimate rows (month-end P/E band; `ingest --month-end`; trailing-EPS stability guard)
 - [x] 4.2 STOCK-512 Technical and chips timing score (MACD, KD, RSI, MA stack, volume, ATR, relative strength; foreign/trust flows, margin) — `desk timing`; rubric in policy `technical`, orders valuation passers only
 - [x] 4.3 STOCK-514 Cheap-value tab filter — `desk cheap-value`; adds MOPS monthly revenue to `ingest` (`--datasets revenue`)
+- [x] 4.4 STOCK-527 Qualify the ranking on a verifiable forward EPS — sourced (定錨 / broker) or system-recomputed next-four-quarter EPS; trailing-only stocks go to the watch list with the missing input; Forward P/E and `系統估算` output; facts file `financials/facts/<symbol>.json`; see `docs/desk/forward-eps.md`
 
 ## 5. Ranking, debate, report
 

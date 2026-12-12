@@ -83,8 +83,8 @@ test('ties: equal timing falls back to higher base upside, equal upside to symbo
 test('valuation null goes to momentum-only, never into the Top 10, whatever its chart', () => {
   const { report } = composeDailyReport(inputs([{ symbol: '4001', upside: null }, { symbol: '4002', upside: 0.16, score: 10 }]));
   assert.deepEqual(report.top10.map((entry) => entry.symbol), ['4002']);
-  assert.deepEqual(report.momentumOnly.map((entry) => [entry.symbol, entry.valuation, entry.valuationNullReason]), [['4001', null, 'non_positive_eps']]);
-  assert.match(report.momentumOnly[0].reasons.join(), /估值無法計算：trailing EPS is not positive/u);
+  assert.deepEqual(report.momentumOnly.map((entry) => [entry.symbol, entry.valuation, entry.valuationNullReason]), [['4001', null, 'historical_eps_only']]);
+  assert.match(report.momentumOnly[0].reasons.join(), /估值無法計算：verifiable forward EPS \(only historical EPS exists\)/u);
   assert.match(renderDailyReport(report), /## 純動能候補[^]*4001 測試4001/u);
 });
 
@@ -151,7 +151,7 @@ test('snapshot keeps entry dates, and every exit records the date and the failed
   const reason = (symbol: string) => snapshot.exited.find((member) => member.symbol === symbol)!.reason;
   assert.match(reason('5002'), /基準上檔 \+10\.0% 未達門檻 15%/u);
   assert.match(reason('5003'), /近期沒有漲停或放量突破（觀察名單）/u);
-  assert.match(reason('5004'), /trailing EPS is not positive/u);
+  assert.match(reason('5004'), /only historical EPS exists/u);
   assert.match(reason('5005'), /disposition until 2026-12-20/u);
   assert.match(reason('5006'), /時機排序第 12 名，名額 10 檔/u);
   assert.match(reason('5007'), /200 根，需 240 根/u);
@@ -230,4 +230,34 @@ test('cheap-value failure leaves the report standing with a named gap', () => {
   assert.equal(report.inputs.cheapValue, null);
   assert.ok(report.gaps.some((gap) => gap.dataset === 'step/cheap-value'));
   assert.match(renderDailyReport(report), /## 便宜價值[^]*本日未產出（見資料缺口）/u);
+});
+
+test('STOCK-527: a launched stock with only historical EPS sits on the watch list with the missing input, never in the Top 10', () => {
+  const { report } = composeDailyReport(inputs([{ symbol: '4001', upside: null }, { symbol: '4002', upside: 0.2, score: 60 }], {}, { watchlist: ['5001'] }));
+  assert.deepEqual(report.top10.map((entry) => entry.symbol), ['4002']);
+  const missing = report.watchlist.find((entry) => entry.symbol === '4001')!;
+  assert.equal(missing.kind, 'forward_eps_missing');
+  assert.equal(missing.reason, 'historical_eps_only');
+  assert.match(missing.missingInput!, /only historical EPS exists/u);
+  assert.equal(report.watchlist.find((entry) => entry.symbol === '5001')!.kind, 'unlaunched', 'the source-mention watch list is unchanged');
+  const markdown = renderDailyReport(report);
+  assert.match(markdown, /4001 測試4001：待補前瞻 EPS（historical_eps_only）；缺：verifiable forward EPS/u);
+});
+
+test('STOCK-527: a Top 10 entry states the forward EPS class, period, date, source, Forward P/E and the sub-scores', () => {
+  const { report } = composeDailyReport(inputs([{ symbol: '2330', upside: 0.2, score: 60 }]));
+  const entry = report.top10[0];
+  const reason = entry.reasons.find((line) => line.includes('Forward P/E'))!;
+  assert.match(reason, /系統估算（可由截止日前資料重算）：2026-10-01\.\.2027-09-30（2026-12-07，系統估算：財報橋接未來四季 EPS/u);
+  assert.match(reason, /Forward P\/E 10（收盤 100 ÷ 預估 EPS 10 = 10）/u);
+  const markdown = renderDailyReport(report);
+  assert.match(markdown, /系統估算：系統估算（基準）：預估淨利 10000 ÷ 稀釋加權股數 1000 = EPS 10（截止 2026-12-07；財報事實 48 筆，截止後排除 0 筆/u);
+  assert.match(markdown, /技術分項：macd 8\/10/u);
+  assert.match(markdown, /籌碼分項：foreign_net_short 5\/10/u);
+});
+
+test('STOCK-527: the 15% gate is the same for both qualifying classes (14.9% out, 15.0% in) and re-checked by the funnel', () => {
+  const { report } = composeDailyReport(inputs([{ symbol: '6001', upside: 0.149, score: 60 }, { symbol: '6002', upside: 0.15, score: 55 }]));
+  assert.deepEqual(report.top10.map((entry) => entry.symbol), ['6002']);
+  assert.equal(report.excludedByGate.valuation_gate, 1);
 });

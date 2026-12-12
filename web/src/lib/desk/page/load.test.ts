@@ -100,7 +100,7 @@ test('view helpers: tabs, formats, mention feed, usage totals', () => {
   writeDeskFixture(dir);
   const report = loadDeskPage({ resolveDataDir: () => dir }).report!;
   const feed = mentionFeed(report);
-  assert.equal(feed.length, 5);
+  assert.equal(feed.length, 5, 'a launched stock waiting on a forward EPS is on the momentum list too: its mention counts once');
   assert.equal(feed[0].symbol, '9921');
   assert.deepEqual(mentionsBySource(feed)[0], { source: 'telegram:Gooaye', count: 2, symbols: 2, latest: '2026-12-07' });
 

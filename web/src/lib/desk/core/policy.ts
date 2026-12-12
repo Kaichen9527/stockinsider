@@ -11,7 +11,7 @@
  * Outputs are rule-derived research signals, not personalised investment advice.
  */
 
-export const DESK_POLICY_VERSION = 'desk-policy-v1.8.0';
+export const DESK_POLICY_VERSION = 'desk-policy-v1.9.0';
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -138,6 +138,14 @@ const policy = {
     /** Compare against the stored print closest before asOf - N months, at most `trailingEpsCompareToleranceDays` older. */
     trailingEpsCompareMonths: 12,
     trailingEpsCompareToleranceDays: 10,
+    /**
+     * System forward EPS (STOCK-527): the latest reported quarter the projection starts from must
+     * end no more than this many calendar days before the cutoff date; older => `system_eps_stale`.
+     * A quarter's filing is due within 45 days (Q4: 90), so ~200 days still holds one quarter that
+     * may legitimately be un-filed plus the filing lag; beyond that the "next four quarters" label
+     * would be a guess. Eight adjacent reported quarters are required by the bridge itself.
+     */
+    systemEpsMaxLatestQuarterAgeDays: 200,
   },
 
   /**

@@ -29,25 +29,41 @@ const timing = (withGap: boolean): TimingComponent[] => [
     : { name: 'margin_change', group: 'chips', rawValue: -0.03, points: 4, maxPoints: 5, detail: '融資 20 日 -3.0%' },
 ];
 
-const valuation = (close: number, baseUpside: number, origin: 'investanchors' | 'exchange_implied_ttm') => ({
+const valuation = (close: number, baseUpside: number, origin: 'investanchors' | 'forward_earnings_bridge') => ({
   scenarios: [
     { scenario: 'bear' as const, eps: 8, pe: 12, target: 96, upside: 96 / close - 1 },
     { scenario: 'base' as const, eps: 9, pe: 14, target: 126, upside: baseUpside },
     { scenario: 'bull' as const, eps: 10, pe: 16, target: 160, upside: 160 / close - 1 },
   ],
-  epsSource: origin === 'investanchors' ? '定錨 2027 EPS 預估' : '交易所本益比反推近四季 EPS',
+  epsClass: origin === 'investanchors' ? ('sourced' as const) : ('system' as const),
+  forwardPe: { bear: close / 8, base: close / 9, bull: close / 10, formula: `收盤 ${close} ÷ 預估 EPS 9 = ${Math.round((close / 9) * 100) / 100}` },
+  epsSource: origin === 'investanchors' ? '定錨 2027 EPS 預估' : '系統估算：財報橋接未來四季 EPS',
   epsDate: '2026-11-20',
   peBand: { p25: 12, p50: 14, p75: 16, sampleSize: 60 },
   eps: {
     kind: origin === 'investanchors' ? ('source' as const) : ('mechanical' as const),
     origin,
-    basis: origin === 'investanchors' ? ('fiscal_year' as const) : ('trailing_four_quarters' as const),
-    period: origin === 'investanchors' ? '2027' : 'TTM@2026-12-07',
+    basis: origin === 'investanchors' ? ('fiscal_year' as const) : ('next_four_quarters' as const),
+    period: origin === 'investanchors' ? '2027' : '2026-10-01..2027-09-30',
     eps: { bear: 8, base: 9, bull: 10 },
     date: '2026-11-20',
     citation: origin === 'investanchors' ? 'https://example.invalid/investanchors/article/1' : 'twse:BWIBBU_ALL',
     quote: origin === 'investanchors' ? '測試引文：明年 EPS 8~10 元' : null,
     shares: null,
+    ...(origin === 'investanchors'
+      ? {}
+      : {
+          system: {
+            label: '系統估算' as const,
+            formula: '系統估算（基準）：預估歸屬普通股淨利 9000 ÷ 稀釋加權股數 1000 = EPS 9',
+            cutoff: '2026-12-07',
+            latestReportedPeriodEnd: '2026-09-30',
+            factsUsed: 48,
+            factsExcludedAfterCutoff: 3,
+            fingerprint: 'abcdef012345'.repeat(5).slice(0, 64),
+            assumptions: [{ key: 'revenue_growth', scenarios: { bear: -0.08, base: 0, bull: 0.08 }, basis: '測試假設：營收成長' }],
+          },
+        }),
   },
   peBandRange: { from: '2021-12-31', to: '2026-11-30', sampling: 'month_end' as const },
   close,
@@ -94,7 +110,7 @@ export function fixtureReport(date = FIXTURE_DATE): DeskReport {
       rank: 2,
       board: 'TPEx',
       launchTrigger: { type: 'volume_breakout', date: '2026-12-03' },
-      valuation: valuation(105, 0.2, 'exchange_implied_ttm'),
+      valuation: valuation(105, 0.2, 'forward_earnings_bridge'),
       baseUpside: 0.2,
       timingScore: 31,
       entryZone: null,
@@ -123,12 +139,14 @@ export function fixtureReport(date = FIXTURE_DATE): DeskReport {
     watchlist: [
       { symbol: '9911', name: null, addedOn: '2026-12-01', reason: 'no_price_data', mentions: [{ source: 'ptt', publishedAt: '2026-12-01T12:00:00+08:00' }] },
       { symbol: '9912', name: '測試觀察', addedOn: '2026-12-02', reason: 'no_trigger', mentions: [{ source: 'telegram:John', publishedAt: '2026-12-05T21:00:00+08:00' }] },
+      // Launched, but only a historical EPS: waits on the watch list for a verifiable forward EPS.
+      { symbol: '9921', name: '測試動能', kind: 'forward_eps_missing', addedOn: '2026-12-07', reason: 'historical_eps_only', missingInput: '可核實的前瞻 EPS（只有歷史 EPS）', mentions: [{ source: 'telegram:Gooaye', publishedAt: '2026-12-07T07:00:00+08:00' }] },
     ],
     momentumOnly: [
       {
         ...entry({ symbol: '9921', name: '測試動能', rank: null }),
         valuation: null,
-        valuationNullReason: 'non_positive_eps',
+        valuationNullReason: 'historical_eps_only',
         baseUpside: null,
         timingScore: null,
         timingMaxAvailable: null,
@@ -136,7 +154,7 @@ export function fixtureReport(date = FIXTURE_DATE): DeskReport {
         entryZone: null,
         stop: null,
         since: null,
-        reasons: ['已發動：漲停（2026-12-07）', '估值無法計算：trailing EPS is not positive', '不進 Top 10'],
+        reasons: ['已發動：漲停（2026-12-07）', '估值無法計算：只有歷史 EPS', '不進 Top 10'],
         mentions: [{ source: 'telegram:Gooaye', publishedAt: '2026-12-07T07:00:00+08:00' }],
       },
     ],

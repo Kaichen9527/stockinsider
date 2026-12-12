@@ -24,14 +24,23 @@ export interface Spec {
 }
 
 const valuationOf = (upside: number, date: string) => ({
-  scenarios: [{ scenario: 'base', eps: 10, pe: 12, target: 120, upside }], epsSource: 'TTM', epsDate: date,
-  peBand: { p25: 10, p50: 12, p75: 14, sampleSize: 60 }, eps: { origin: 'exchange_implied_ttm' }, peBandRange: { from: '2021-12-31', to: '2026-11-30', sampling: 'month_end' },
+  scenarios: [{ scenario: 'base', eps: 10, pe: 12, target: 120, upside }], epsClass: 'system', forwardPe: { bear: 12.5, base: 10, bull: 8, formula: '收盤 100 ÷ 預估 EPS 10 = 10' },
+  epsSource: '系統估算：財報橋接未來四季 EPS 2026-10-01..2027-09-30', epsDate: date,
+  peBand: { p25: 10, p50: 12, p75: 14, sampleSize: 60 },
+  eps: {
+    kind: 'mechanical', origin: 'forward_earnings_bridge', basis: 'next_four_quarters', period: '2026-10-01..2027-09-30', date, citation: 'forward-earnings-bridge facts: f1',
+    system: { label: '系統估算', formula: '系統估算（基準）：預估淨利 10000 ÷ 稀釋加權股數 1000 = EPS 10', cutoff: date, latestReportedPeriodEnd: '2026-09-30', factsUsed: 48, factsExcludedAfterCutoff: 0, fingerprint: 'f'.repeat(64), assumptions: [] },
+  }, peBandRange: { from: '2021-12-31', to: '2026-11-30', sampling: 'month_end' },
   close: 100, baseUpside: upside, gate: 0.15, passesGate: upside >= 0.15, modelVersion: 'test',
 });
 
 const timingOf = (score: number | null, date: string) => ({
   state: score === null ? 'insufficient_history' : 'scored', modelVersion: 'test', barCount: score === null ? 200 : 262, minBars: 240, asOf: date,
-  score, technicalScore: score, chipsScore: score === null ? null : 0, maxScore: 100, maxAvailable: 100, chipsComplete: true, components: [], gaps: [],
+  score, technicalScore: score, chipsScore: score === null ? null : 0, maxScore: 100, maxAvailable: 100, chipsComplete: true, gaps: [],
+  components: score === null ? [] : [
+    { name: 'macd', group: 'technical', rawValue: 'golden cross', points: 8, maxPoints: 10 },
+    { name: 'foreign_net_short', group: 'chips', rawValue: 1200, points: 5, maxPoints: 10 },
+  ],
   close: 100, atr: 3, plan: score === null ? null : { basis: 'research_reference', label: 'x', entryReference: 100, entryZone: { low: 97, high: 100 }, stop: { price: 94, atr: 3, atrDays: 14, multiple: 2 } },
 });
 
@@ -53,8 +62,8 @@ export function documents(specs: Spec[], options: { notLaunched?: number; policy
     stage: spec.upside === null ? 'momentum_only' : spec.upside >= 0.15 ? 'promoted' : 'below_gate',
     top10Eligible: spec.eligible !== false && spec.upside !== null,
     valuation: spec.upside === null ? null : valuationOf(spec.upside, date),
-    nullReason: spec.upside === null ? 'non_positive_eps' : null,
-    missingInput: spec.upside === null ? 'trailing EPS is not positive' : null,
+    nullReason: spec.upside === null ? 'historical_eps_only' : null,
+    missingInput: spec.upside === null ? 'verifiable forward EPS (only historical EPS exists)' : null,
   }));
   const valuation = {
     ...meta('desk-valuation', options.policyVersion, date), kind: 'desk-valuation', gate: 0.15,

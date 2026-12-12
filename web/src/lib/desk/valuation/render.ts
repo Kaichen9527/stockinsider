@@ -35,13 +35,20 @@ function valued(item: StockValuation): string[] {
   const lines = [
     `### ${item.symbol} ${item.name}（${item.board}）基準上檔 ${pct(v.baseUpside)}；關卡 ${pct(v.gate)}`,
     '',
+    `- 前瞻 EPS 類別：${v.epsClass === 'system' ? '系統估算（可由截止日前資料重算）' : '可溯源定錨／券商 EPS'}；Forward P/E ${v.forwardPe ? `${num(v.forwardPe.base)}（${v.forwardPe.formula}；保守 ${num(v.forwardPe.bear)} / 樂觀 ${num(v.forwardPe.bull)}）` : '—'}`,
     `- 收盤 ${num(v.close)}；EPS 來源：${v.epsSource}（${BASIS[v.eps.basis]}，${v.epsDate}${trailing(item)}）；引用：${v.eps.citation}${v.eps.quote ? `「${v.eps.quote}」` : ''}`,
     `- 本益比帶（自身月底 ${v.peBandRange.from}..${v.peBandRange.to}，樣本 ${v.peBand.sampleSize} 個月，空白 ${item.peBlankMonths} 個月）：P25 ${num(v.peBand.p25)} / P50 ${num(v.peBand.p50)} / P75 ${num(v.peBand.p75)}`,
     `- 熊 ${num(bear.eps)}×${num(bear.pe)}=${num(bear.target)}（${pct(bear.upside)}）｜基準 ${num(base.eps)}×${num(base.pe)}=${num(base.target)}（${pct(base.upside)}）｜牛 ${num(bull.eps)}×${num(bull.pe)}=${num(bull.target)}（${pct(bull.upside)}）`,
   ];
+  if (v.eps.system) {
+    const n = v.eps.system;
+    lines.push(`- ${n.label}：${n.formula}`);
+    lines.push(`  - 截止日 ${n.cutoff}；最近財報期末 ${n.latestReportedPeriodEnd}；使用 ${n.factsUsed} 筆財報事實，截止後發布而排除 ${n.factsExcludedAfterCutoff} 筆；重算指紋 ${n.fingerprint.slice(0, 12)}`);
+    for (const a of n.assumptions) lines.push(`  - 假設 ${a.key}：保守 ${num(a.scenarios.bear)} / 基準 ${num(a.scenarios.base)} / 樂觀 ${num(a.scenarios.bull)}（${a.basis}）`);
+  }
   if (item.mechanical && v.eps.kind === 'source') {
     const m = item.mechanical;
-    lines.push(`  - 機械估 ${m.estimate.period}（${BASIS[m.estimate.basis]}）：基準 ${num(m.scenarios[1].target)}（${pct(m.scenarios[1].upside)}）`);
+    lines.push(`  - ${m.estimate.kind === 'mechanical' && m.estimate.origin === 'forward_earnings_bridge' ? '系統估算' : '歷史參考（不計入資格）'} ${m.estimate.period}（${BASIS[m.estimate.basis]}）：基準 ${num(m.scenarios[1].target)}（${pct(m.scenarios[1].upside)}）`);
   }
   const usedRow = v.eps.kind === 'source' ? item.sourceRows.find((row) => row.usable && row.url === v.eps.citation && row.period === v.eps.period && row.publishedDate === v.eps.date) : undefined;
   for (const row of item.sourceRows) lines.push(sourceRow(row, row === usedRow));
@@ -61,7 +68,9 @@ function trailing(item: StockValuation): string {
 
 function nulled(item: StockValuation): string {
   const notes = item.sourceRows.length ? `；來源列 ${item.sourceRows.length}（${item.sourceRows.map((row) => REASON[row.reason ?? ''] ?? '可用').join('、')}）` : '';
-  return `- ${item.symbol} ${item.name}（${item.board}）：valuation: null — ${item.nullReason}（缺：${item.missingInput}）；本益比月底樣本 ${item.peSampleSize}${trailing(item)}${notes}`;
+  const gap = item.systemGap ? `；系統估算缺口：${item.systemGap.detail.join('、')}${item.systemGap.factsExcludedAfterCutoff ? `（截止後發布而排除 ${item.systemGap.factsExcludedAfterCutoff} 筆）` : ''}` : '';
+  const reference = item.mechanical && !item.systemGap ? `；歷史 EPS 參考 ${item.mechanical.estimate.period}（基準 ${num(item.mechanical.estimate.eps.base)}，不計入資格）` : '';
+  return `- ${item.symbol} ${item.name}（${item.board}）：valuation: null — ${item.nullReason}（缺：${item.missingInput}）；本益比月底樣本 ${item.peSampleSize}${reference}${gap}${trailing(item)}${notes}`;
 }
 
 export function renderValuation(document: ValuationDocument): string {

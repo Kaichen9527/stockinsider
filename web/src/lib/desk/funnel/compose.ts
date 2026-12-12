@@ -93,6 +93,13 @@ const WATCH_REASON_TEXT: Record<string, string> = {
   no_price_data: '沒有價格資料',
 };
 
+/** One line naming which kind of forward EPS the ranking stands on, with Forward P/E and the label. */
+function forwardEpsReason(valuation: NonNullable<StockValuation['valuation']>): string {
+  const klass = valuation.epsClass === 'system' ? '系統估算（可由截止日前資料重算）' : valuation.epsClass === 'sourced' ? '可溯源定錨／券商 EPS' : '前瞻 EPS';
+  const pe = valuation.forwardPe ? `Forward P/E ${valuation.forwardPe.base}（${valuation.forwardPe.formula}）` : 'Forward P/E 未記錄';
+  return `${klass}：${valuation.eps.period}（${valuation.epsDate}，${valuation.epsSource}）；${pe}`;
+}
+
 function meta(doc: DeskDocumentMeta | null) {
   return doc ? { tradingDate: doc.tradingDate, policyVersion: doc.policyVersion, generatedAt: doc.generatedAt } : null;
 }
@@ -245,6 +252,7 @@ export function composeDailyReport(input: FunnelInputs): { report: DeskReport; s
       reasons: [
         triggerReason(stock.launchTrigger),
         `基準上檔 ${percent(stock.valuation!.baseUpside)}（門檻 ${gatePercent(gate)}）`,
+        forwardEpsReason(stock.valuation!),
         `時機分 ${result.score}/${result.maxScore}${result.maxAvailable < result.maxScore ? `（可得上限 ${result.maxAvailable}，有缺口）` : ''}`,
         ...(promotion ? [`由觀察名單晉級（觀察自 ${promotion.watchedSince}，${promotion.promotedOn} 發動）`] : []),
         previous ? `自 ${since} 在榜` : '今日新進榜',
@@ -277,13 +285,26 @@ export function composeDailyReport(input: FunnelInputs): { report: DeskReport; s
     referenceOnly: false,
   }));
 
-  const watchlist: WatchlistReportEntry[] = launched.watchlist.map((entry) => ({
-    symbol: entry.symbol,
-    name: entry.name,
-    addedOn: entry.addedOn,
-    reason: entry.reason,
-    mentions: entry.mentions,
-  }));
+  const watchlist: WatchlistReportEntry[] = [
+    ...launched.watchlist.map((entry): WatchlistReportEntry => ({
+      symbol: entry.symbol,
+      name: entry.name,
+      kind: 'unlaunched',
+      addedOn: entry.addedOn,
+      reason: entry.reason,
+      mentions: entry.mentions,
+    })),
+    // Launched but no verifiable forward EPS (class 3): watched until one can be supplied or recomputed.
+    ...valuation.momentumOnly.map((stock): WatchlistReportEntry => ({
+      symbol: stock.symbol,
+      name: stock.name,
+      kind: 'forward_eps_missing',
+      addedOn: stock.launchTrigger?.date ?? tradingDate,
+      reason: stock.nullReason ?? 'unknown',
+      missingInput: stock.missingInput ?? undefined,
+      mentions: mentionsOf(stock.symbol),
+    })),
+  ];
 
   const cheap: CheapValueReportEntry[] = (cheapValue?.list ?? []).map((item) => ({
     symbol: item.symbol,

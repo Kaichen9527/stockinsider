@@ -41,6 +41,9 @@ export const VALUATION_NULL_TEXT: Record<string, string> = {
   trailing_eps_unstable: '近四季 EPS 不穩定',
   trailing_eps_unverified: '近四季 EPS 無法核對',
   scenario_not_ordered: '三情境目標價順序不合理',
+  historical_eps_only: '只有歷史 EPS，缺可核實的前瞻 EPS',
+  system_eps_insufficient: '財報事實不足，系統無法重算未來四季 EPS',
+  system_eps_stale: '最近一季財報太舊，不足以推算未來四季 EPS',
 };
 
 export function percent(value: number | null | undefined, digits = 1): string | null {
@@ -72,7 +75,8 @@ export interface MentionRow extends SourceMention {
 export function mentionFeed(report: Pick<DeskReport, 'top10' | 'watchlist' | 'momentumOnly'>): MentionRow[] {
   const rows: MentionRow[] = [];
   for (const entry of report.top10 ?? []) for (const m of entry.mentions ?? []) rows.push({ ...m, symbol: entry.symbol, name: entry.name, list: 'Top 10' });
-  for (const entry of report.watchlist ?? []) for (const m of entry.mentions ?? []) rows.push({ ...m, symbol: entry.symbol, name: entry.name, list: '觀察名單' });
+  // A launched stock waiting on a forward EPS is also on the momentum-only list: count its mentions once.
+  for (const entry of (report.watchlist ?? []).filter((item) => item.kind !== 'forward_eps_missing')) for (const m of entry.mentions ?? []) rows.push({ ...m, symbol: entry.symbol, name: entry.name, list: '觀察名單' });
   for (const entry of report.momentumOnly ?? []) for (const m of entry.mentions ?? []) rows.push({ ...m, symbol: entry.symbol, name: entry.name, list: '純動能候補' });
   return rows.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || a.symbol.localeCompare(b.symbol));
 }

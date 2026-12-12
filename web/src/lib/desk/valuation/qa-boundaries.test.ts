@@ -43,7 +43,8 @@ function bridge(start: string, end: string, eps: { bear: number; base: number; b
 
 test('the 15% gate is a policy value: 8% upside passes a 5% gate and fails the default', () => {
   const peHistory = { observations: history(70), blankMonths: 0 }; // p50 = 20
-  const input = { asOf: AS_OF, close: 100, peHistory, sourceRows: [], mechanical: ttm(5.4) }; // base 108
+  const system = { ...ttm(5.4), origin: 'forward_earnings_bridge' as const, basis: 'next_four_quarters' as const, period: '2026-10-01..2027-09-30' };
+  const input = { asOf: AS_OF, close: 100, peHistory, sourceRows: [], mechanical: 'no_exchange_pe' as const, system }; // base 108
   assert.equal(valueStock(input).valuation!.passesGate, false);
   // DESK_POLICY is `as const`; an edited policy file is the same shape with another number.
   const loose = valueStock(input, { ...DESK_POLICY.valuation, minBaseUpside: 0.05 } as unknown as typeof DESK_POLICY.valuation);
@@ -72,7 +73,7 @@ test('bridge EPS: next four quarters with same-period shares; a half-year bridge
 test('bridge scenarios that are not ordered give scenario_not_ordered, never a reordered target', () => {
   // p25/p50/p75 = 16/20/24: bear 100 x 16 = 1600 > base 70 x 20 = 1400.
   const mixed = bridgeEstimate(bridge('2026-10-01', '2027-09-30', { bear: 100, base: 70, bull: 80 }), '2026-11-14')!;
-  const result = valueStock({ asOf: AS_OF, close: 1000, peHistory: { observations: history(60), blankMonths: 0 }, sourceRows: [], mechanical: mixed });
+  const result = valueStock({ asOf: AS_OF, close: 1000, peHistory: { observations: history(60), blankMonths: 0 }, sourceRows: [], mechanical: 'no_exchange_pe', system: mixed });
   assert.equal(result.valuation, null);
   assert.equal(result.nullReason, 'scenario_not_ordered');
   assert.equal(result.mechanical, null);

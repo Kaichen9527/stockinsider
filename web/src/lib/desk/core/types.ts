@@ -89,8 +89,28 @@ export interface ValuationScenario {
   upside: number;
 }
 
+/**
+ * Which kind of verifiable forward EPS a valuation stands on (STOCK-527):
+ * `sourced` = a dated, cited, forward annual EPS from 定錨 / a broker / the owner worksheet;
+ * `system` = the system's own positive next-four-quarter EPS, recomputable from data published
+ * on or before the cutoff plus stated assumptions. Historical-only EPS never reaches a valuation.
+ */
+export type ForwardEpsClass = 'sourced' | 'system';
+
+/** Forward P/E = close / forecast EPS, per scenario, with the arithmetic spelled out. */
+export interface ForwardPe {
+  bear: number;
+  base: number;
+  bull: number;
+  /** e.g. `收盤 100 ÷ 預估 EPS 5.75 = 17.39`. */
+  formula: string;
+}
+
 export interface Valuation {
   scenarios: ValuationScenario[];
+  /** Optional only so reports written before STOCK-527 still load; new reports always carry it. */
+  epsClass?: ForwardEpsClass;
+  forwardPe?: ForwardPe;
   epsSource: string;
   epsDate: TradingDate;
   peBand: { p25: number; p50: number; p75: number; sampleSize: number };
@@ -160,6 +180,13 @@ export interface ReportEntry {
 export interface WatchlistReportEntry {
   symbol: Symbol4;
   name: string | null;
+  /**
+   * `unlaunched` (default when absent): mentioned by a source, no launch yet.
+   * `forward_eps_missing`: launched, but no verifiable forward EPS (historical EPS only or inputs
+   * insufficient); `reason` is the valuation null reason and `missingInput` says what to supply.
+   */
+  kind?: 'unlaunched' | 'forward_eps_missing';
+  missingInput?: string;
   addedOn: TradingDate;
   /** Why it has not launched (`no_trigger`, `turnover_below_floor`, `insufficient_history`, `no_price_data`). */
   reason: string;

@@ -52,3 +52,46 @@ The system SHALL promote a launched stock to the timing stage only when its base
 #### Scenario: No valuation
 - **WHEN** a launched stock has `valuation: null`
 - **THEN** it appears in the momentum-only list with the missing input named
+
+### Requirement: Qualify Only on a Verifiable Forward EPS
+The system SHALL give a valuation to a stock only when its EPS is one of two verifiable forward kinds, and SHALL treat a stock with neither as having `valuation: null`. (Supersedes the trailing-EPS fallback and the stability guard above: a trailing EPS is a historical figure, never a forward one.)
+
+1. **Sourced** — a dated, cited, forward annual EPS estimate from 定錨, a broker summary or the owner worksheet (the existing "usable source row" rules).
+2. **System** — the system's own positive next-four-quarter EPS, built from reported quarterly facts that were published on or before the trading date plus the stated projection assumptions, so that anyone with the same facts and cutoff recomputes the same number.
+3. **Neither** (only a historical / trailing EPS, or inputs that cannot support either kind) — `valuation: null`.
+
+Both qualifying kinds SHALL pass the same gates as before: base-case upside versus the close of at least 15% and the original timing conditions. The unrounded upside is compared with the gate.
+
+#### Scenario: Only a trailing EPS exists
+- **WHEN** the only EPS is the exchange-implied trailing EPS (close / official P/E), whatever its stability
+- **THEN** the system outputs `valuation: null` with reason `historical_eps_only`, shows the trailing EPS as a labelled historical reference, and names the missing input
+
+#### Scenario: Reported facts cannot support a system estimate
+- **WHEN** reported quarterly facts exist but fewer than eight adjacent quarters were published by the trading date, or the bridge's own consistency checks fail
+- **THEN** the system outputs `valuation: null` with reason `system_eps_insufficient` and the list of what is missing
+
+#### Scenario: Latest reported quarter too old
+- **WHEN** the latest reported quarter ended more than the policy limit (default 200 days) before the trading date
+- **THEN** the system outputs `valuation: null` with reason `system_eps_stale`; exactly the limit still qualifies
+
+#### Scenario: Data published after the cutoff
+- **WHEN** a fact has no publication date or was published after the trading date
+- **THEN** the system ignores it, counts it as excluded after the cutoff, and the estimate is identical to one computed without it
+
+#### Scenario: Both kinds present
+- **WHEN** a usable source EPS and a system EPS both exist
+- **THEN** the source EPS is the base case and the system EPS stays beside it as a labelled row
+
+### Requirement: Show Forward P/E and Label System Estimates
+The system SHALL output, for every valued stock, Forward P/E (latest close divided by forecast EPS) for the three scenarios, the EPS period, its date and source, the bear / base / bull targets and the technical and chips sub-scores. A system-computed value SHALL be labelled `系統估算` and SHALL print its formula, cutoff date, number of facts used and excluded after the cutoff, assumptions and a recompute fingerprint.
+
+#### Scenario: Stock with a system estimate
+- **WHEN** the base case is a system estimate
+- **THEN** the report shows `系統估算`, the arithmetic (projected net income / diluted shares = EPS), Forward P/E = close / EPS, the period and the date of the last filing used
+
+### Requirement: Watch Launched Stocks Without a Forward EPS
+The system SHALL list a launched stock with `valuation: null` on the watch list with the reason and the missing input, and SHALL NOT admit it to the Top 10.
+
+#### Scenario: Launched stock with only historical EPS
+- **WHEN** a launched stock has only a historical EPS
+- **THEN** the watch list shows it as "待補前瞻 EPS" with the reason `historical_eps_only` and what to supply

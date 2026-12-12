@@ -12,8 +12,8 @@
 import { scenarioValuationMetrics, VALUATION_MODEL_VERSION } from '../../valuation-engine-v2.ts';
 import { DESK_POLICY } from '../core/policy.ts';
 import type { IsoDate } from '../core/time.ts';
-import type { Valuation, ValuationScenario } from '../core/types.ts';
-import { preferredSourceRow, estimateFromSourceRow, type EpsEstimate, type MechanicalGap, type SourceEstimateRow, type TrailingCheck } from './eps.ts';
+import type { ForwardEpsClass, ForwardPe, Valuation, ValuationScenario } from '../core/types.ts';
+import { preferredSourceRow, estimateFromSourceRow, type EpsEstimate, type MechanicalGap, type SourceEstimateRow, type SystemEpsGap, type TrailingCheck } from './eps.ts';
 import { peBandFrom, type PeBand, type PeHistory } from './pe-history.ts';
 
 export type ValuationNullReason =
@@ -23,7 +23,13 @@ export type ValuationNullReason =
   | 'non_positive_eps'
   | 'trailing_eps_unstable'
   | 'trailing_eps_unverified'
-  | 'scenario_not_ordered';
+  | 'scenario_not_ordered'
+  /** Class 3 (STOCK-527): only a trailing / reported EPS exists; no verifiable forward EPS. */
+  | 'historical_eps_only'
+  /** Class 3: facts exist but cannot build eight adjacent quarters (or fail a consistency check). */
+  | 'system_eps_insufficient'
+  /** Class 3: the latest reported quarter is too old to start a "next four quarters" projection from. */
+  | 'system_eps_stale';
 
 export const VALUATION_NULL_MISSING_INPUT: Record<ValuationNullReason, string> = {
   no_latest_close: 'latest close',
@@ -33,6 +39,9 @@ export const VALUATION_NULL_MISSING_INPUT: Record<ValuationNullReason, string> =
   trailing_eps_unstable: 'forward EPS (trailing EPS moved too much in 12 months to stand in; needs a dated, cited source estimate)',
   trailing_eps_unverified: 'forward EPS (no official print ~12 months ago to check the trailing EPS; needs a dated, cited source estimate)',
   scenario_not_ordered: 'ordered bear <= base <= bull targets',
+  historical_eps_only: 'verifiable forward EPS (only historical EPS exists: needs a dated, cited anchor / broker EPS, or reported quarters for the system estimate)',
+  system_eps_insufficient: 'verifiable forward EPS (reported quarterly facts published by the cutoff are not enough to recompute the system estimate)',
+  system_eps_stale: 'verifiable forward EPS (the latest reported quarter is too old to project the next four quarters from)',
 };
 
 export interface AnchoredValuationInput {
@@ -40,8 +49,16 @@ export interface AnchoredValuationInput {
   close: number | null;
   peHistory: PeHistory;
   sourceRows: readonly SourceEstimateRow[];
-  /** Mechanical estimate (bridge, else exchange-implied TTM) or why it is missing. */
+  /**
+   * Historical reference: the exchange-implied trailing EPS (or why it is missing). Shown, never a
+   * basis for promotion — a trailing EPS is not a forward EPS (STOCK-527).
+   */
   mechanical: EpsEstimate | MechanicalGap;
+  /**
+   * System forward EPS (class 2): the recomputed next-four-quarter estimate, or the named reason it
+   * cannot be built. `undefined`/`null` = no reported facts are stored for the stock.
+   */
+  system?: EpsEstimate | SystemEpsGap | null;
   /** Stability check of a trailing mechanical estimate (shown in the report). */
   trailingCheck?: TrailingCheck | null;
 }
@@ -59,9 +76,11 @@ export interface AnchoredValuationResult {
   /** P/E sample size even when below the minimum, so the report can show it. */
   peSampleSize: number;
   peBlankMonths: number;
-  /** Mechanical row (always shown when computable, even when a source estimate is the base case). */
+  /** Reference row beside the base case: the system estimate, else the historical trailing EPS (never a qualifier). */
   mechanical: ScenarioSet | null;
   mechanicalGap: MechanicalGap | null;
+  /** Why the system forward EPS could not be built (class 3), when facts were stored for the stock. */
+  systemGap: SystemEpsGap | null;
   trailingCheck: TrailingCheck | null;
   sourceRows: SourceEstimateRow[];
 }
@@ -100,14 +119,24 @@ function label(estimate: EpsEstimate): string {
     broker: '投顧摘要',
     owner_worksheet: '估值工作表',
     exchange_implied_ttm: '交易所本益比反推近四季 EPS',
-    forward_earnings_bridge: '財報橋接未來四季 EPS',
+    forward_earnings_bridge: '系統估算：財報橋接未來四季 EPS',
   }[estimate.origin];
   return `${origin} ${estimate.period}`;
 }
 
+/** Close / EPS per scenario, with the arithmetic spelled out (STOCK-527). Pure. */
+export function forwardPeOf(close: number, eps: EpsEstimate['eps']): ForwardPe {
+  const pe = (value: number) => round(close / value, 2);
+  return { bear: pe(eps.bear), base: pe(eps.base), bull: pe(eps.bull), formula: `收盤 ${close} ÷ 預估 EPS ${eps.base} = ${pe(eps.base)}` };
+}
+
 export function valueStock(input: AnchoredValuationInput, policy = DESK_POLICY.valuation): AnchoredValuationResult {
   const band = peBandFrom(input.peHistory.observations, policy);
-  const mechanicalEstimate = typeof input.mechanical === 'string' ? null : input.mechanical;
+  const historical = typeof input.mechanical === 'string' ? null : input.mechanical;
+  const systemEstimate = input.system && 'basis' in input.system ? input.system : null;
+  const systemGap = input.system && 'reason' in input.system ? input.system : null;
+  // The row shown beside a source base case: the system estimate when there is one, else the historical reference.
+  const reference = systemEstimate ?? historical;
   const result: AnchoredValuationResult = {
     valuation: null,
     nullReason: null,
@@ -116,6 +145,7 @@ export function valueStock(input: AnchoredValuationInput, policy = DESK_POLICY.v
     peBlankMonths: input.peHistory.blankMonths,
     mechanical: null,
     mechanicalGap: typeof input.mechanical === 'string' ? input.mechanical : null,
+    systemGap,
     trailingCheck: input.trailingCheck ?? null,
     sourceRows: [...input.sourceRows],
   };
@@ -126,27 +156,31 @@ export function valueStock(input: AnchoredValuationInput, policy = DESK_POLICY.v
   };
 
   if (input.close === null || !(input.close > 0)) return fail('no_latest_close');
-  if (band && mechanicalEstimate && positive(mechanicalEstimate)) {
+  if (band && reference && positive(reference)) {
     try {
-      result.mechanical = { estimate: mechanicalEstimate, scenarios: scenariosFor(mechanicalEstimate, band, input.close) };
+      result.mechanical = { estimate: reference, scenarios: scenariosFor(reference, band, input.close) };
     } catch {
       result.mechanical = null;
     }
   }
   if (!band) return fail('insufficient_pe_history');
 
-  // A dated, cited, forward annual source EPS wins; otherwise the mechanical estimate.
+  // Only a verifiable forward EPS qualifies: a dated, cited forward annual source EPS (class 1),
+  // else the system's recomputable next-four-quarter EPS (class 2). Anything else is class 3.
   const sourceRow = preferredSourceRow(input.sourceRows, input.asOf, policy);
-  const chosen = sourceRow ? estimateFromSourceRow(sourceRow) : mechanicalEstimate;
+  const chosen = sourceRow ? estimateFromSourceRow(sourceRow) : systemEstimate;
+  const epsClass: ForwardEpsClass = sourceRow ? 'sourced' : 'system';
   if (!chosen) {
+    if (systemGap) return fail(systemGap.reason);
+    if (historical && positive(historical)) return fail('historical_eps_only');
     const gap = input.mechanical as MechanicalGap;
-    return fail(gap === 'non_positive_eps' || gap === 'trailing_eps_unstable' || gap === 'trailing_eps_unverified' ? gap : 'no_eps_estimate');
+    return fail(gap === 'non_positive_eps' || (historical && !positive(historical)) ? 'non_positive_eps' : 'no_eps_estimate');
   }
   if (!positive(chosen)) return fail('non_positive_eps');
 
   let scenarios: ValuationScenario[];
   try {
-    scenarios = chosen === mechanicalEstimate && result.mechanical ? result.mechanical.scenarios : scenariosFor(chosen, band, input.close);
+    scenarios = chosen === reference && result.mechanical ? result.mechanical.scenarios : scenariosFor(chosen, band, input.close);
   } catch {
     return fail('scenario_not_ordered');
   }
@@ -156,6 +190,8 @@ export function valueStock(input: AnchoredValuationInput, policy = DESK_POLICY.v
   const rawBaseUpside = (chosen.eps.base * band.p50) / input.close - 1;
   result.valuation = {
     scenarios,
+    epsClass,
+    forwardPe: forwardPeOf(input.close, chosen.eps),
     epsSource: label(chosen),
     epsDate: chosen.date,
     peBand: { p25: band.p25, p50: band.p50, p75: band.p75, sampleSize: band.sampleSize },

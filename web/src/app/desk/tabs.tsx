@@ -174,6 +174,16 @@ function ValuationBlock({ valuation, nullReason }: { valuation: Valuation | null
         </tbody>
       </TableWrap>
       <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2 [&_dt]:text-stone-600 dark:[&_dt]:text-stone-300">
+        <div data-testid="forward-pe">
+          <dt>Forward P/E（收盤 ÷ 預估 EPS）</dt>
+          <dd>
+            {valuation.forwardPe
+              ? <>{number(valuation.forwardPe.base)}（{valuation.forwardPe.formula}；保守 {number(valuation.forwardPe.bear)} / 樂觀 {number(valuation.forwardPe.bull)}）</>
+              : <Gap>Forward P/E 未記錄</Gap>}
+          </dd>
+        </div>
+        <div><dt>前瞻 EPS 類別</dt><dd>{valuation.epsClass === 'system' ? <Badge tone="warn">系統估算</Badge> : valuation.epsClass === 'sourced' ? <Badge tone="good">可溯源定錨／券商</Badge> : <Gap>類別未記錄</Gap>}</dd></div>
+        <div><dt>EPS 期間</dt><dd><Value value={eps?.period ?? null} gap="EPS 期間" /></dd></div>
         <div><dt>EPS 依據</dt><dd>{valuation.epsSource}（{eps ? `${eps.kind === 'source' ? '來源' : '機械'}：${eps.origin}，${eps.basis}，${eps.period}` : <Gap>EPS 輸入明細未記錄</Gap>}）</dd></div>
         <div><dt>EPS 日期</dt><dd><Value value={eps?.date ?? valuation.epsDate} gap="EPS 日期" /></dd></div>
         <div><dt>引用</dt><dd>{eps?.citation ? <ExternalLink href={eps.citation}>{eps.citation}</ExternalLink> : <Gap>無引用</Gap>}</dd></div>
@@ -182,6 +192,17 @@ function ValuationBlock({ valuation, nullReason }: { valuation: Valuation | null
         <div><dt>收盤／門檻</dt><dd>收盤 {number(valuation.close)}；基準上檔 {percent(valuation.baseUpside)}（門檻 {percent(valuation.gate, 0)}）</dd></div>
         {eps?.shares ? <div><dt>股數</dt><dd>{eps.shares.count.toLocaleString('en-US')}（{eps.shares.period}）</dd></div> : null}
       </dl>
+      {eps?.system ? (
+        <div className="space-y-1 text-sm" data-testid="system-estimate">
+          <p><Badge tone="warn">{eps.system.label}</Badge> {eps.system.formula}</p>
+          <p>截止日 {eps.system.cutoff}；最近財報期末 {eps.system.latestReportedPeriodEnd}；使用 {eps.system.factsUsed} 筆財報事實，截止後發布而排除 {eps.system.factsExcludedAfterCutoff} 筆；重算指紋 {eps.system.fingerprint.slice(0, 12)}</p>
+          {list(eps.system.assumptions).length ? (
+            <ul className="list-disc pl-5">
+              {eps.system.assumptions.map((a) => <li key={a.key}>{a.key}：保守 {number(a.scenarios.bear, 4)} / 基準 {number(a.scenarios.base, 4)} / 樂觀 {number(a.scenarios.bull, 4)}（{a.basis}）</li>)}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -330,14 +351,22 @@ export function WatchlistTab({ report }: { report: DeskReport }) {
   const rows = list(report.watchlist);
   return (
     <Card aria-labelledby="desk-watch">
-      <h2 id="desk-watch" className="text-lg font-semibold">觀察名單（來源提及、尚未發動）</h2>
+      <h2 id="desk-watch" className="text-lg font-semibold">觀察名單（尚未發動，或已發動但缺可核實的前瞻 EPS）</h2>
       {rows.length ? (
         <ul className="mt-3 divide-y divide-[var(--line)]">
           {rows.map((row) => (
-            <li key={row.symbol} className="space-y-1 py-2" data-testid={`watch-${row.symbol}`}>
+            <li key={`${row.kind ?? 'unlaunched'}-${row.symbol}`} className="space-y-1 py-2" data-testid={`watch-${row.symbol}`}>
               <p className="font-medium">{row.symbol} {row.name ?? <Gap>無價格資料，名稱未知</Gap>}</p>
-              <p className="text-sm">未發動原因：{WATCH_REASON_TEXT[row.reason] ?? row.reason}；觀察自 {row.addedOn}</p>
-              <Mentions mentions={row.mentions} emptyText="來源提及已過期" />
+              {row.kind === 'forward_eps_missing' ? (
+                <>
+                  <p className="text-sm"><Badge tone="warn">待補前瞻 EPS</Badge> 已發動（{row.addedOn}），不進正式榜單</p>
+                  <p className="text-sm"><Gap>待補原因：{VALUATION_NULL_TEXT[row.reason] ?? row.reason}</Gap></p>
+                  {row.missingInput ? <p className="text-sm">缺：{row.missingInput}</p> : null}
+                </>
+              ) : (
+                <p className="text-sm">未發動原因：{WATCH_REASON_TEXT[row.reason] ?? row.reason}；觀察自 {row.addedOn}</p>
+              )}
+              {row.kind === 'forward_eps_missing' ? null : <Mentions mentions={row.mentions} emptyText="來源提及已過期" />}
             </li>
           ))}
         </ul>

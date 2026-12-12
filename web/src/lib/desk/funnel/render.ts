@@ -29,9 +29,16 @@ function top10Detail(entry: ReportEntry): string[] {
   lines.push(...entry.reasons.map((reason) => `- ${reason}`));
   const v = entry.valuation;
   if (v) {
+    if (v.eps.system) lines.push(`- ${v.eps.system.label}：${v.eps.system.formula}（截止 ${v.eps.system.cutoff}；財報事實 ${v.eps.system.factsUsed} 筆，截止後排除 ${v.eps.system.factsExcludedAfterCutoff} 筆；指紋 ${v.eps.system.fingerprint.slice(0, 12)}）`);
+    else if (v.forwardPe) lines.push(`- Forward P/E ${v.forwardPe.base}：${v.forwardPe.formula}（EPS 期間 ${v.eps.period}，${v.epsDate}，${v.epsSource}）；保守 ${v.forwardPe.bear} / 樂觀 ${v.forwardPe.bull}`);
     lines.push(`- 估值（EPS ${v.eps.origin}，${v.epsSource}；本益比帶 ${v.peBandRange.from}~${v.peBandRange.to}，${v.peBand.sampleSize} 個月底）：${v.scenarios.map((s) => `${s.scenario} ${s.eps}×${s.pe}=${s.target}（${percent(s.upside)}）`).join('；')}；收盤 ${v.close}`);
   }
   lines.push(`- 參考進場區 ${entry.entryZone ? `${entry.entryZone.low}~${entry.entryZone.high}` : '—（無法計算）'}；參考停損 ${entry.stop ? `${entry.stop.price}（ATR ${entry.stop.atr}）` : '—（無法計算）'}（研究參考，非指令）`);
+  const groupLine = (group: 'technical' | 'chips') => {
+    const rows = entry.timing.filter((component) => component.group === group);
+    return rows.length ? rows.map((component) => `${component.name} ${component.points ?? '—'}${component.maxPoints !== undefined ? `/${component.maxPoints}` : ''}`).join('、') : '—';
+  };
+  lines.push(`- 技術分項：${groupLine('technical')}`, `- 籌碼分項：${groupLine('chips')}`);
   const gaps = entry.timing.filter((component) => component.points === null);
   if (gaps.length) lines.push(`- 時機分缺口：${gaps.map((component) => component.name).join('、')}（權重不重分配）`);
   lines.push(`- 來源提及：${mentionSummary(entry.mentions)}`);
@@ -86,11 +93,14 @@ export function renderDailyReport(report: DeskReport): string {
     '|---|---|',
     ...FUNNEL_GATES.map((gate) => `| ${FUNNEL_GATE_TEXT[gate]} | ${report.excludedByGate[gate]} |`),
     '',
-    '## 觀察名單（來源提及、尚未發動）',
+    '## 觀察名單（來源提及、尚未發動；或已發動但缺可核實的前瞻 EPS）',
     '',
   );
   if (!report.watchlist.length) lines.push('無。');
-  for (const entry of report.watchlist) lines.push(`- ${entry.symbol} ${entry.name ?? '（無價格資料）'}：${entry.reason}；觀察自 ${entry.addedOn}；${mentionSummary(entry.mentions)}`);
+  for (const entry of report.watchlist) {
+    if (entry.kind === 'forward_eps_missing') lines.push(`- ${entry.symbol} ${entry.name ?? ''}：待補前瞻 EPS（${entry.reason}）；缺：${entry.missingInput ?? '—'}；已發動 ${entry.addedOn}，不進 Top 10`);
+    else lines.push(`- ${entry.symbol} ${entry.name ?? '（無價格資料）'}：${entry.reason}；觀察自 ${entry.addedOn}；${mentionSummary(entry.mentions)}`);
+  }
   lines.push('', '## 純動能候補（已發動、估值無法計算，不進 Top 10）', '');
   if (!report.momentumOnly.length) lines.push('無。');
   for (const entry of report.momentumOnly) lines.push(`- ${entry.symbol} ${entry.name}：${trigger(entry)}；${entry.reasons[1]}${entry.flags.length ? `；${entry.flags.join('、')}` : ''}`);

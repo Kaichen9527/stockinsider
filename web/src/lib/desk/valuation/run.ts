@@ -6,7 +6,9 @@
  * - `scan/launched/<date>.json` from `desk launched`;
  * - official close and P/E of the day, and month-end P/E history (`market/daily/...`);
  * - 定錨 article extractions (`sources/investanchors/articles.json`);
- * - hand-entered broker / worksheet estimates (`sources/estimates.json`, optional).
+ * - hand-entered broker / worksheet estimates (`sources/estimates.json`, optional);
+ * - reported quarterly facts (`financials/facts/<symbol>.json`, optional) for the system forward EPS,
+ *   used only when published on or before the trading date.
  */
 import fs from 'node:fs';
 import { resolveDeskPath, writeDeskFile, type DeskDataDir } from '../core/data-dir.ts';
@@ -31,7 +33,9 @@ import {
   type MechanicalGap,
   type PriorPrint,
   type SourceEstimateInput,
+  type SystemEpsGap,
 } from './eps.ts';
+import { buildSystemEps, readFinancialFacts } from './system-eps.ts';
 import { loadPeHistory, monthEndDates } from './pe-history.ts';
 import { renderValuation } from './render.ts';
 
@@ -223,32 +227,40 @@ export function runValuation(options: ValuationRunOptions) {
   const promoted: StockValuation[] = [];
   const belowGate: StockValuation[] = [];
   const momentumOnly: StockValuation[] = [];
+  const factErrors: string[] = [];
   for (const stock of scan.launched) {
-    const bridge = options.bridges?.get(stock.symbol);
-    let mechanical: EpsEstimate | MechanicalGap | null = bridge ? bridgeEstimate(bridge.bridge, bridge.latestReportedDate) : null;
-    let trailingCheck = null;
-    if (!mechanical) {
-      mechanical = exchangeImpliedTtm({
-        date: asOf,
-        close: closes.get(stock.symbol) ?? null,
-        pe: pes.has(stock.symbol) ? pes.get(stock.symbol) : undefined,
-        citation: peCitation.get(stock.board) ?? `${stock.board} official P/E ${asOf}`,
-      });
-      if (typeof mechanical !== 'string') {
-        trailingCheck = trailingStability(mechanical, prior.get(stock.symbol) ?? null);
-        if (trailingCheck.verdict !== 'stable') mechanical = trailingCheck.verdict;
+    const close = closes.get(stock.symbol) ?? null;
+    // Class 2: the system's own next-four-quarter EPS, from facts published on or before `asOf`.
+    // A caller-supplied bridge (test seam) is trusted as already cutoff-clean.
+    const supplied = options.bridges?.get(stock.symbol);
+    let system: EpsEstimate | SystemEpsGap | null = supplied ? bridgeEstimate(supplied.bridge, supplied.latestReportedDate) : null;
+    if (!system) {
+      const stored = readFinancialFacts(dataDir, stock.symbol);
+      factErrors.push(...stored.errors);
+      if (stored.facts) {
+        const built = buildSystemEps({ symbol: stock.symbol, facts: stored.facts, cutoff: asOf, close });
+        system = built.estimate ?? built.gap;
       }
     }
+    // Class 3 reference: the exchange's trailing EPS. Shown with its stability check, never a qualifier.
+    const mechanical: EpsEstimate | MechanicalGap = exchangeImpliedTtm({
+      date: asOf,
+      close,
+      pe: pes.has(stock.symbol) ? pes.get(stock.symbol) : undefined,
+      citation: peCitation.get(stock.board) ?? `${stock.board} official P/E ${asOf}`,
+    });
+    const trailingCheck = typeof mechanical === 'string' ? null : trailingStability(mechanical, prior.get(stock.symbol) ?? null);
     const sourceRows = judgeSourceRows(
       [...investanchorsEstimates(articles, stock.symbol), ...manual.rows.filter((row) => row.symbol === stock.symbol)],
       asOf,
     );
     const result = valueStock({
       asOf,
-      close: closes.get(stock.symbol) ?? null,
+      close,
       peHistory: history.get(stock.symbol) ?? { observations: [], blankMonths: 0 },
       sourceRows,
       mechanical,
+      system,
       trailingCheck,
     });
     const stage: ValuationStage = !result.valuation ? 'momentum_only' : result.valuation.passesGate ? 'promoted' : 'below_gate';
@@ -271,14 +283,17 @@ export function runValuation(options: ValuationRunOptions) {
 
   const counts: Record<string, number> = { launched: scan.launched.length, promoted: promoted.length, below_gate: belowGate.length, momentum_only: momentumOnly.length };
   for (const item of momentumOnly) counts[`null:${item.nullReason}`] = (counts[`null:${item.nullReason}`] ?? 0) + 1;
-  for (const item of [...promoted, ...belowGate]) counts[`eps:${item.valuation!.eps.origin}`] = (counts[`eps:${item.valuation!.eps.origin}`] ?? 0) + 1;
+  for (const item of [...promoted, ...belowGate]) {
+    counts[`eps:${item.valuation!.eps.origin}`] = (counts[`eps:${item.valuation!.eps.origin}`] ?? 0) + 1;
+    counts[`class:${item.valuation!.epsClass}`] = (counts[`class:${item.valuation!.epsClass}`] ?? 0) + 1;
+  }
 
   const document: ValuationDocument = {
     ...createDocumentMeta({
       kind: 'desk-valuation',
       tradingDate: asOf,
       generatedAt: now(),
-      inputDates: { launched: scan.tradingDate, prices: asOf, valuation: asOf, peHistoryFrom: storedMonthEnds[0] ?? null },
+      inputDates: { launched: scan.tradingDate, prices: asOf, valuation: asOf, financialFactsCutoff: asOf, peHistoryFrom: storedMonthEnds[0] ?? null },
     }),
     kind: 'desk-valuation',
     gate: DESK_POLICY.valuation.minBaseUpside,
@@ -294,7 +309,7 @@ export function runValuation(options: ValuationRunOptions) {
     },
     counts,
     gaps,
-    inputErrors: manual.errors,
+    inputErrors: [...manual.errors, ...factErrors],
   };
   // Calendar sanity: the scan date must be a stored trading day (same rule as the scan).
   const calendar = loadMarketCalendar(dataDir);
