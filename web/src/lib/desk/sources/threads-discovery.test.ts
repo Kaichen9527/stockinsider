@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { ensureDeskDataDir, type DeskDataDir } from '../core/data-dir.ts';
+import { runDeskCli } from '../cli/index.ts';
 import { sourceMentions } from '../launched/run.ts';
 import { SOURCE_CONNECTORS, SOURCE_HEALTH_FILES } from './index.ts';
 import type { SourceContext } from './telegram.ts';
@@ -149,6 +150,7 @@ test('the same text by another account counts once and keeps the earliest public
   assert.equal(mentions.has('2317'), false, 'the owner’s own post is never a candidate');
   // Merged into the launched-scan candidate input like every other source.
   assert.deepEqual(sourceMentions(context.dataDir, '2026-12-10').get('2368'), mentions.get('2368'));
+  assert.equal(readThreadsMentions(context.dataDir, '2026-12-09').size, 0, 'a historical scan cannot use posts before the desk first saw them');
   // The 30-day freshness rule applies from the original publication time.
   assert.equal(readThreadsMentions(context.dataDir, '2027-01-20').size, 0);
 });
@@ -169,6 +171,22 @@ test('a later run keeps the first-seen time and adds no row for a post already r
   assert.deepEqual(tsmc.queries, ['台股', '股票']);
   // The copy stays a duplicate even though only the original was read again.
   assert.equal(stored.find((record) => record.id === '108')!.repost?.kind, 'duplicate');
+});
+
+test('short posts with the same text contribute only the earliest mention', async () => {
+  const text = '台積電(2330) 明天法說會';
+  const { context } = harness({
+    results: {
+      台股: [
+        row('192', 'later_copy', '2026-12-09T02:00:00+0000', text),
+        row('191', 'earlier_orig', '2026-12-09T01:00:00+0000', text),
+      ],
+    },
+  });
+  await syncThreads(context, { accessToken: TOKEN, queries: ['台股'] });
+  assert.deepEqual(readThreadsMentions(context.dataDir, '2026-12-10').get('2330'), [
+    { source: 'threads:@earlier_orig', publishedAt: '2026-12-09T01:00:00.000Z', url: 'https://www.threads.com/@earlier_orig/post/C191x' },
+  ]);
 });
 
 test('a token that only reads the owner’s posts is a source gap with the lifting condition, and adds nothing', async () => {
@@ -264,4 +282,119 @@ test('the token comes from the environment or the owner login-state file', () =>
 test('Threads is registered as a source connector with its own health file', () => {
   assert.ok(SOURCE_CONNECTORS.some((connector) => connector.id === 'threads'));
   assert.deepEqual(SOURCE_HEALTH_FILES.find((file) => file.id === 'threads'), { id: 'threads', path: HEALTH_PATH });
+});
+
+test('URL-encoded tokens in network error messages are also redacted', async () => {
+  const encodedToken = 'tok+en/123=';
+  const { context } = harness();
+  const base = context.fetch;
+  context.fetch = (async (input: string, init?: RequestInit) => {
+    if (input.includes('openapi')) return base(input, init);
+    throw new Error(`connect failed for ${input}`);
+  }) as unknown as typeof fetch;
+  const [line] = await syncThreads(context, { accessToken: encodedToken, queries: ['台股'] });
+  assert.equal(line.ok, false);
+  assert.ok(!line.detail.includes(encodedToken));
+  assert.ok(!line.detail.includes(encodeURIComponent(encodedToken)));
+  assert.match(line.detail, /\[redacted\]/u);
+});
+
+test('pagination advances through cursors, stops on repeated cursor, and rejects ports on permalinks', async () => {
+  assert.equal(normalizeThreadsPermalink('https://www.threads.com:8443/@a/post/C1'), null);
+  const { context } = harness();
+  const base = context.fetch;
+  let calls = 0;
+  context.fetch = (async (input: string, init?: RequestInit) => {
+    if (!input.includes('keyword_search')) return base(input, init);
+    calls += 1;
+    const after = new URL(input).searchParams.get('after');
+    if (!after) {
+      return Response.json({
+        data: [row('401', 'page_one', '2026-12-09T01:00:00+0000', '合成樣本：台積電(2330)')],
+        paging: { cursors: { after: 'CUR_1' } },
+      });
+    }
+    return Response.json({
+      data: [row('402', 'page_two', '2026-12-09T02:00:00+0000', '合成樣本：鴻海(2317)')],
+      paging: { cursors: { after: 'CUR_1' } },
+    });
+  }) as unknown as typeof fetch;
+  const [line] = await syncThreads(context, { accessToken: TOKEN, queries: ['台股'] });
+  assert.equal(line.ok, true);
+  assert.equal(calls, 2);
+  assert.deepEqual(posts(context.dataDir).map((item) => item.id), ['401', '402']);
+});
+
+test('a later sync discovering an earlier copy re-anchors duplicates and keeps 6-month dated catalysts', async () => {
+  let now = NOW;
+  let rows = [row('502', 'later_copy', '2026-11-01T06:00:00+0000', `${COPY} 預計 2027年3月量產`)];
+  const { context } = harness({ now: () => now });
+  const base = context.fetch;
+  context.fetch = (async (input: string, init?: RequestInit) => {
+    if (input.includes('keyword_search')) return Response.json({ data: rows });
+    return base(input, init);
+  }) as unknown as typeof fetch;
+
+  await syncThreads(context, { accessToken: TOKEN, queries: ['台股'] });
+  // Earlier copy arrives on a subsequent run.
+  now = LATER;
+  rows = [row('501', 'earlier_orig', '2026-11-01T01:00:00+0000', `${COPY} 預計 2027年3月量產`)];
+  await syncThreads(context, { accessToken: TOKEN, queries: ['台股'] });
+
+  const stored = posts(context.dataDir);
+  assert.equal(stored.find((r) => r.id === '501')?.repost, null);
+  assert.deepEqual(stored.find((r) => r.id === '502')?.repost, {
+    kind: 'duplicate',
+    of: 'https://www.threads.com/@earlier_orig/post/C501x',
+  });
+  // The earlier publication cannot rewrite results from before the desk saw it.
+  assert.deepEqual(readThreadsMentions(context.dataDir, '2026-12-10').get('2368')?.map((m) => m.source), ['threads:@later_copy']);
+  // Older than 30 days, but the dated catalyst keeps the known original.
+  const mentions = readThreadsMentions(context.dataDir, '2026-12-11');
+  assert.deepEqual(mentions.get('2368')?.map((m) => m.source), ['threads:@earlier_orig']);
+});
+
+test('CLI `sources threads` honors context.env token and reports missing-token gap', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-threads-cli-')));
+  const dataDir = path.join(root, 'desk');
+  const stateDir = path.join(root, 'state');
+  const out: string[] = [];
+  const err: string[] = [];
+  const missingCode = await runDeskCli(['sources', 'threads'], {
+    env: { DESK_DATA_DIR: dataDir, DESK_LOGIN_STATE_DIR: stateDir },
+    stdout: (line) => out.push(line),
+    stderr: (line) => err.push(line),
+    now: () => NOW,
+  });
+  assert.equal(missingCode, 1);
+  assert.match(out.join('\n'), /FAIL threads:keyword_search\s+Threads: token_missing/u);
+
+  const okOut: string[] = [];
+  const okCode = await runDeskCli(['sources', 'threads'], {
+    env: { DESK_DATA_DIR: dataDir, DESK_LOGIN_STATE_DIR: stateDir, [THREADS_TOKEN_ENV]: TOKEN },
+    stdout: (line) => okOut.push(line),
+    stderr: (line) => err.push(line),
+    now: () => NOW,
+    fetch: (async (input: string) => {
+      if (input.includes('openapi')) {
+        const pad = Array.from({ length: 500 }, (_, i) => {
+          const code = String(1100 + i);
+          return { 公司代號: code, 公司簡稱: `測${code}`, SecuritiesCompanyCode: code, CompanyAbbreviation: `測${code}` };
+        });
+        return Response.json([...MASTER, ...pad]);
+      }
+      const url = new URL(input);
+      if (url.pathname === '/v1.0/me') return Response.json({ id: '9', username: OWNER });
+      if (url.pathname === '/v1.0/keyword_search') {
+        return Response.json({
+          data: url.searchParams.get('q') === '台股'
+            ? [row('601', 'public_user', '2026-12-09T01:00:00+0000', '台積電(2330) 法說會')]
+            : [],
+        });
+      }
+      return new Response('', { status: 404 });
+    }) as unknown as typeof fetch,
+  });
+  assert.equal(okCode, 0, okOut.join('\n'));
+  assert.match(okOut.join('\n'), /ok\s+threads:keyword_search/u);
 });

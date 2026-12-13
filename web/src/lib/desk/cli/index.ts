@@ -193,6 +193,7 @@ const sources: DeskCommand = {
         openInvestanchorsSession: context.browser.openSession,
         podcastTools: context.podcastTools ?? createLocalPodcastTools(context.env),
         podcastImportDir: context.env.DESK_PODCAST_IMPORT_DIR?.trim() || DEFAULT_PODCAST_IMPORT_DIR,
+        env: context.env,
       },
       SOURCE_CONNECTORS.filter((connector) => wanted.includes(connector.id)),
     );
@@ -405,6 +406,7 @@ const run: DeskCommand = {
               openInvestanchorsSession: context.browser.openSession,
               podcastTools: context.podcastTools ?? createLocalPodcastTools(context.env),
               podcastImportDir: context.env.DESK_PODCAST_IMPORT_DIR?.trim() || DEFAULT_PODCAST_IMPORT_DIR,
+              env: context.env,
             },
             SOURCE_CONNECTORS.filter((connector) => parsed.sources.includes(connector.id)),
           );

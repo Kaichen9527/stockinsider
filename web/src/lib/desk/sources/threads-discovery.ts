@@ -23,7 +23,7 @@ import { addCalendarDays, taipeiDate, taipeiInstant, taipeiTimestamp, type IsoDa
 import type { SourceHealthLine, SourceMention } from '../core/types.ts';
 import { evaluateMention, extractCatalysts, type Catalyst } from './freshness.ts';
 import { loadStockMaster } from './stock-master.ts';
-import { buildSymbolIndex, extractStockMentions, stripUrls, type SymbolIndex, type UnresolvedMention } from './symbols.ts';
+import { buildSymbolIndex, extractStockMentions, type SymbolIndex, type UnresolvedMention } from './symbols.ts';
 import { textHash, type SourceContext } from './telegram.ts';
 
 export const THREADS_SOURCE = 'threads';
@@ -46,8 +46,6 @@ const TIMEOUT_MS = 15_000;
 const REQUEST_DELAY_MS = 600;
 /** A timestamp this far ahead of the clock is a malformed row. */
 const MAX_CLOCK_SKEW_MS = 5 * 60_000;
-/** Shorter texts repeat by chance and are not treated as copies. */
-const MIN_DUPLICATE_CHARS = 30;
 const MAX_TEXT_CHARS = 4_000;
 
 export const THREADS_UNBLOCK_CONDITION =
@@ -122,7 +120,7 @@ export function normalizeThreadsPermalink(value: unknown): string | null {
   try {
     const url = new URL(value.trim());
     const host = url.hostname.toLowerCase();
-    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
     if (!['threads.com', 'www.threads.com', 'threads.net', 'www.threads.net'].includes(host)) return null;
     if (!/^\/@[A-Za-z0-9_.]+\/post\/[A-Za-z0-9_-]+\/?$/u.test(url.pathname)) return null;
     url.search = '';
@@ -155,7 +153,10 @@ export function parseThreadsPost(row: unknown, now: Date): ApiPost | null {
 }
 
 function redact(message: string, token: string): string {
-  return token ? message.split(token).join('[redacted]') : message;
+  if (!token) return message;
+  const encoded = encodeURIComponent(token);
+  const masked = message.split(token).join('[redacted]');
+  return encoded !== token ? masked.split(encoded).join('[redacted]') : masked;
 }
 
 async function getJson(context: SourceContext, url: URL, token: string): Promise<Record<string, unknown>> {
@@ -267,14 +268,12 @@ function toRecord(post: ApiPost, queries: Set<string>, index: SymbolIndex, seenA
  * The same text posted again (by the same or another account) counts once: later
  * copies become duplicates that keep the earliest post's publication time.
  */
-export function markThreadsDuplicates(records: ThreadsPostRecord[], texts: ReadonlyMap<string, string>): number {
+function markThreadsDuplicates(records: ThreadsPostRecord[]): number {
   const first = new Map<string, ThreadsPostRecord>();
   let duplicates = 0;
   for (const record of [...records].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt) || a.id.localeCompare(b.id))) {
     record.repost = null;
     record.originalPublishedAt = record.publishedAt;
-    const text = stripUrls(texts.get(record.id) ?? '').replace(/\s+/gu, '');
-    if (text.length < MIN_DUPLICATE_CHARS) continue;
     const original = first.get(record.textHash);
     if (!original) {
       first.set(record.textHash, record);
@@ -296,7 +295,7 @@ export async function syncThreads(context: SourceContext, options: ThreadsSyncOp
   };
   const gap = (reason: string) => save(false, `${reason}; source gap, not counted as coverage — ${THREADS_UNBLOCK_CONDITION}`);
 
-  const token = options.accessToken === undefined ? threadsAccessToken(context, options.env) : options.accessToken;
+  const token = options.accessToken === undefined ? threadsAccessToken(context, options.env ?? context.env) : options.accessToken;
   if (!token) return gap('token_missing');
 
   let index: SymbolIndex;
@@ -356,8 +355,7 @@ export async function syncThreads(context: SourceContext, options: ThreadsSyncOp
     raw[post.id] = { publishedAt: post.publishedAt, text: post.text };
   }
 
-  const texts = new Map(Object.entries(raw).map(([id, item]) => [id, item.text]));
-  const duplicates = markThreadsDuplicates([...records.values()], texts);
+  const duplicates = markThreadsDuplicates([...records.values()]);
   if (records.size > 0) {
     writeDeskFile(context.dataDir, RAW_PATH, serializeDeskDocument(raw));
     writeDeskFile(
@@ -378,7 +376,13 @@ export async function syncThreads(context: SourceContext, options: ThreadsSyncOp
 /** Mentions that count toward candidacy on `asOf`, by symbol, oldest first (existing candidate format). */
 export function readThreadsMentions(dataDir: DeskDataDir, asOf: IsoDate): Map<string, SourceMention[]> {
   const mentions = new Map<string, SourceMention[]>();
-  for (const record of readJson<ThreadsPostRecord[]>(dataDir, POSTS_PATH, [])) {
+  const nextDay = taipeiInstant(addCalendarDays(asOf, 1)).getTime();
+  const knownPosts = readJson<ThreadsPostRecord[]>(dataDir, POSTS_PATH, []).filter(
+    (record) => Date.parse(record.firstSeenAt) < nextDay,
+  );
+  // A copy found later can be older than the original we knew on this date.
+  markThreadsDuplicates(knownPosts);
+  for (const record of knownPosts) {
     for (const symbol of record.symbols) {
       const { counts } = evaluateMention(
         {

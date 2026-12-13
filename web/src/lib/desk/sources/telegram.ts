@@ -71,6 +71,8 @@ export interface SourceContext {
   podcastTools?: PodcastLocalTools;
   /** Folder holding episodes transcribed before the podcast connector existed. */
   podcastImportDir?: string | null;
+  /** Optional environment map (e.g. from CLI context) for connector-specific settings. */
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 const postsPath = (channel: string) => `sources/telegram/posts/${channel}.json`;
