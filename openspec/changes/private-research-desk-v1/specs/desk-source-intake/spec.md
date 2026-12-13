@@ -73,3 +73,18 @@ The system SHALL read 股癌 (Gooaye) first; 投資癮 and 財報狗 SHALL stay 
 #### Scenario: Transcription or feed failure
 - **WHEN** the feed, the audio download, the local runtime or the transcript validation fails
 - **THEN** the system records a source-health failure with the reason, deletes any downloaded audio, and continues with the remaining episodes and sources
+
+### Requirement: Read Threads Public Discussion Through the Official Keyword Search (STOCK-526)
+The system SHALL read Threads only through the official Graph API with the existing scope (`threads_basic` to identify the token owner, `threads_keyword_search` for public posts), using an owner-provided token from `DESK_THREADS_ACCESS_TOKEN` or `<login-state>/threads/access-token.json`, and SHALL never write the token to a file, health line or log. Only posts by accounts other than the token owner SHALL count.
+
+#### Scenario: Public post read
+- **WHEN** a keyword search returns a post with id, author, Threads permalink, a past timestamp and a stock found by the deterministic extractor
+- **THEN** the system stores the text privately and records the post id, author, permalink, original publication time, first-seen time, matched keywords and symbols, and the post enters the candidate mentions as `threads:@<author>` under the 30-day rule
+
+#### Scenario: Same post or same text again
+- **WHEN** the same post id is returned by another keyword or a later run, or another post carries the same text
+- **THEN** the post is kept once with its first-seen time, and a later copy is a duplicate that keeps the earliest publication time and adds no mention
+
+#### Scenario: Token reads only the owner's posts, is missing or is rejected
+- **WHEN** no token is configured, the token is rejected, keyword-search permission is missing, or the search returns only the owner's own posts or no post with a confirmed symbol
+- **THEN** the system records a failing source-health line naming the source gap and the condition that lifts it, adds no mention, and Threads does not count as source coverage

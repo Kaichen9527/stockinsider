@@ -24,6 +24,7 @@ import { SOURCE_CONNECTORS, runSourceSync } from '../sources/index.ts';
 import { INVESTANCHORS_SITE, type OpenInvestanchorsSession } from '../sources/investanchors.ts';
 import { DEFAULT_PODCAST_IMPORT_DIR, createLocalPodcastTools, type PodcastLocalTools } from '../sources/podcast.ts';
 import { INVESTANCHORS_LOGIN_URL } from '../sources/investanchors-page.ts';
+import { THREADS_SOURCE } from '../sources/threads-discovery.ts';
 import { runMarketRegime } from '../regime/run.ts';
 import { runLaunchedScan } from '../launched/run.ts';
 import { runValuation } from '../valuation/run.ts';
@@ -121,6 +122,9 @@ function loginStateDirOrReport(context: DeskCommandContext): DeskLoginStateDir |
 
 const LOGIN_SITES: Record<string, string> = { [INVESTANCHORS_SITE]: INVESTANCHORS_LOGIN_URL };
 
+/** 定錨 keeps its browser profile and Threads an owner-provided token file in the login-state directory. */
+const needsLoginState = (ids: readonly string[]) => ids.includes(INVESTANCHORS_SITE) || ids.includes(THREADS_SOURCE);
+
 const login: DeskCommand = {
   name: 'login',
   summary: 'Open a visible browser so the owner logs into 定錨 once (`login investanchors`); no password is asked or stored',
@@ -162,7 +166,7 @@ const login: DeskCommand = {
 
 const sources: DeskCommand = {
   name: 'sources',
-  summary: 'Sync sources (`sources [telegram] [investanchors] [podcast]`); PTT is not connected yet',
+  summary: 'Sync sources (`sources [telegram] [investanchors] [podcast] [threads]`); PTT is not connected yet',
   plannedBy: null,
   async run(context) {
     const wanted = context.args.length ? context.args : SOURCE_CONNECTORS.map((connector) => connector.id);
@@ -179,7 +183,7 @@ const sources: DeskCommand = {
       context.stderr(`data dir: ${error.message}`);
       return 1;
     }
-    const loginStateDir = wanted.includes(INVESTANCHORS_SITE) ? (loginStateDirOrReport(context) ?? undefined) : undefined;
+    const loginStateDir = needsLoginState(wanted) ? (loginStateDirOrReport(context) ?? undefined) : undefined;
     const lines = await runSourceSync(
       {
         dataDir,
@@ -189,6 +193,7 @@ const sources: DeskCommand = {
         openInvestanchorsSession: context.browser.openSession,
         podcastTools: context.podcastTools ?? createLocalPodcastTools(context.env),
         podcastImportDir: context.env.DESK_PODCAST_IMPORT_DIR?.trim() || DEFAULT_PODCAST_IMPORT_DIR,
+        env: context.env,
       },
       SOURCE_CONNECTORS.filter((connector) => wanted.includes(connector.id)),
     );
@@ -348,7 +353,7 @@ const cheapValue: DeskCommand = {
   },
 };
 
-const RUN_USAGE = 'Usage: npm run desk -- run [--date YYYY-MM-DD] [--offline] [--sources telegram,investanchors,podcast|all]';
+const RUN_USAGE = 'Usage: npm run desk -- run [--date YYYY-MM-DD] [--offline] [--sources telegram,investanchors,podcast,threads|all]';
 
 export function parseRunArgs(args: readonly string[]): { date?: string; offline: boolean; sources: string[] } | string {
   const rest = [...args];
@@ -391,7 +396,7 @@ const run: DeskCommand = {
     }
     const syncSources = parsed.sources.length
       ? () => {
-          const loginStateDir = parsed.sources.includes(INVESTANCHORS_SITE) ? (loginStateDirOrReport(context) ?? undefined) : undefined;
+          const loginStateDir = needsLoginState(parsed.sources) ? (loginStateDirOrReport(context) ?? undefined) : undefined;
           return runSourceSync(
             {
               dataDir,
@@ -401,6 +406,7 @@ const run: DeskCommand = {
               openInvestanchorsSession: context.browser.openSession,
               podcastTools: context.podcastTools ?? createLocalPodcastTools(context.env),
               podcastImportDir: context.env.DESK_PODCAST_IMPORT_DIR?.trim() || DEFAULT_PODCAST_IMPORT_DIR,
+              env: context.env,
             },
             SOURCE_CONNECTORS.filter((connector) => parsed.sources.includes(connector.id)),
           );

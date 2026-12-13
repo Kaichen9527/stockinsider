@@ -17,6 +17,7 @@
 - [ ] 3.5 STOCK-509 研究: 股市爆料同學會 access paths
 - [x] 3.6 STOCK-510 研究: 麻紗宅在家 content paths
 - [x] 3.7 STOCK-520 Podcast transcripts (local transcription; last) — 股癌 only; 投資癮 / 財報狗 registered, off until owner review
+- [x] 3.8 STOCK-526 Threads public keyword search (official API, owner token) — `desk sources threads`; `sources/threads/{posts,raw,health}.json`; own-posts-only / missing token = source gap with lifting condition (real read-back pending owner token)
 
 ## 4. Valuation and timing
 
