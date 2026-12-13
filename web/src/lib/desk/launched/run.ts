@@ -14,6 +14,7 @@ import type { DataGap, DeskDocumentMeta, MarketBoard, SourceMention, Symbol4 } f
 import { readInvestanchorsMentions } from '../sources/investanchors.ts';
 import { readPodcastMentions } from '../sources/podcast.ts';
 import { readTelegramMentions } from '../sources/telegram.ts';
+import { readThreadsMentions } from '../sources/threads-discovery.ts';
 import { evaluateLaunch, type LaunchEvaluation } from './detect.ts';
 import { renderLaunchedScan } from './render.ts';
 import type { SessionRow } from './series.ts';
@@ -99,7 +100,7 @@ function statusGaps(dataDir: DeskDataDir, asOf: IsoDate): DataGap[] {
 
 export function sourceMentions(dataDir: DeskDataDir, asOf: IsoDate): Map<Symbol4, SourceMention[]> {
   const merged = new Map<Symbol4, SourceMention[]>();
-  for (const read of [readTelegramMentions, readInvestanchorsMentions, readPodcastMentions]) {
+  for (const read of [readTelegramMentions, readInvestanchorsMentions, readPodcastMentions, readThreadsMentions]) {
     for (const [symbol, list] of read(dataDir, asOf)) merged.set(symbol, [...(merged.get(symbol) ?? []), ...list]);
   }
   for (const list of merged.values()) list.sort((a, b) => a.publishedAt.localeCompare(b.publishedAt));

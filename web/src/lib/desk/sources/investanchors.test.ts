@@ -347,7 +347,7 @@ test('mentions follow the shared 30-day / dated-catalyst freshness rule', async 
 test('the registry runs 定錨 next to Telegram and reports a missing login-state dir as a health line', async () => {
   assert.deepEqual(
     SOURCE_CONNECTORS.map((connector) => connector.id),
-    ['telegram', 'investanchors', 'podcast'],
+    ['telegram', 'investanchors', 'podcast', 'threads'],
   );
   const h = harness();
   const investanchors = SOURCE_CONNECTORS.filter((connector) => connector.id === 'investanchors');

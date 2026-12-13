@@ -59,7 +59,7 @@ test('runs the steps in funnel order and writes report.json, report.md and snaps
   assert.equal(report.inputDates.timing, DAY2);
   assert.deepEqual(report.top10.map((entry) => entry.symbol), ['2330']);
   assert.deepEqual(report.momentumOnly.map((entry) => entry.symbol), ['2317']);
-  assert.deepEqual(report.sourceHealth.map((line) => [line.source, line.ok]), [['telegram', false], ['investanchors', false], ['podcast', false], ['ptt', false]]);
+  assert.deepEqual(report.sourceHealth.map((line) => [line.source, line.ok]), [['telegram', false], ['investanchors', false], ['podcast', false], ['threads', false], ['ptt', false]]);
   const markdown = fs.readFileSync(result.markdownPath, 'utf8');
   for (const heading of ['## 大盤判斷', '## Top 10', '## 觀察名單', '## 純動能候補', '## 便宜價值', '## 來源健康', '## 漏斗']) assert.ok(markdown.includes(heading), heading);
 });
@@ -129,6 +129,7 @@ test('stored source health is read per connector', async () => {
     ['telegram:Gooaye', true, false],
     ['investanchors', false, true],
     ['podcast', false, true],
+    ['threads', false, true],
     ['ptt', false, true],
   ]);
   assert.match(report.sourceHealth[2].detail, /not valid JSON/u);
@@ -137,7 +138,7 @@ test('stored source health is read per connector', async () => {
 test('run arguments: date, offline, sources; bad combinations are usage errors', () => {
   assert.deepEqual(parseRunArgs([]), { offline: false, sources: [] });
   assert.deepEqual(parseRunArgs(['--date', DAY2, '--offline']), { date: DAY2, offline: true, sources: [] });
-  assert.deepEqual(parseRunArgs(['--sources', 'all']), { offline: false, sources: ['telegram', 'investanchors', 'podcast'] });
+  assert.deepEqual(parseRunArgs(['--sources', 'all']), { offline: false, sources: ['telegram', 'investanchors', 'podcast', 'threads'] });
   assert.deepEqual(parseRunArgs(['--sources', 'telegram']), { offline: false, sources: ['telegram'] });
   assert.match(parseRunArgs(['--sources', 'ptt']) as string, /unknown source "ptt"/u);
   assert.match(parseRunArgs(['--offline', '--sources', 'telegram']) as string, /cannot be combined/u);
